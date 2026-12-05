@@ -26,6 +26,8 @@ func anchoredLine(of highlight: MeetingHighlight, in lines: [TranscriptLine]) ->
 /// One meeting: title and actions, speaker notices, speakers, the transcript and its
 /// important moments, or the processing state.
 struct MeetingDetail: View {
+    private enum CopyMode { case transcript, bySpeaker }
+
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
@@ -35,7 +37,9 @@ struct MeetingDetail: View {
     @FocusState private var titleFocused: Bool
     @State private var isConfirmingDelete = false
     @State private var isReprocessing = false
-    @State private var justCopied = false
+    @State private var isTrimming = false
+    @State private var copiedMode: CopyMode?
+    @State private var copyFeedbackTask: Task<Void, Never>?
     @State private var tab: MeetingDetailTab
     @State private var speakerFilter: Set<String>
     /// A segment of the line to scroll to and flash, set from the list of moments.
@@ -90,6 +94,11 @@ struct MeetingDetail: View {
                 ReprocessSheet(meeting: meeting, initial: reprocessDefaults)
             }
         }
+        .sheet(isPresented: $isTrimming) {
+            AppRoot(model: model) {
+                MeetingTrimSheet(meeting: meeting)
+            }
+        }
     }
 
     // MARK: - Header
@@ -99,6 +108,7 @@ struct MeetingDetail: View {
             HStack(alignment: .center, spacing: 4) {
                 titleField
                 Spacer(minLength: 8)
+                MoveMeetingButton(meeting: meeting)
                 IconButton(symbol: "folder", help: loc.t("meetings.action.finder")) {
                     model.showMeetingInFinder(meeting.id)
                 }
@@ -125,13 +135,22 @@ struct MeetingDetail: View {
                 ScreenRecordingPlayer(url: model.meetingStore.screenRecordingURL(for: meeting.id))
             }
             WrapLayout(spacing: 8, lineSpacing: 8) {
-                copyButton(filter: filter)
+                copyButton(.transcript, filter: filter)
+                copyButton(.bySpeaker)
                 Button {
                     model.exportTranscript(meeting)
                 } label: {
                     Label(loc.t("meetings.action.export"), systemImage: "square.and.arrow.up")
                 }
                 .disabled(meeting.segments.isEmpty)
+                if meeting.duration > 0, meeting.hasAudio || meeting.hasScreenRecording,
+                   meeting.status != .recording, meeting.status != .transcribing {
+                    Button {
+                        isTrimming = true
+                    } label: {
+                        Label(loc.t("meetings.trim.action"), systemImage: "scissors")
+                    }
+                }
                 if meeting.status != .recording {
                     reprocessButton
                 }
@@ -178,19 +197,24 @@ struct MeetingDetail: View {
         }
     }
 
-    private func copyButton(filter: Set<String>) -> some View {
-        Button {
-            model.copyToPasteboard(model.transcriptText(meeting, speakerFilter: filter.isEmpty ? nil : filter))
-            justCopied = true
-            Task {
+    private func copyButton(_ mode: CopyMode, filter: Set<String> = []) -> some View {
+        let label = loc.t(mode == .bySpeaker ? "meetings.action.copyBySpeaker" :
+                          filter.isEmpty ? "meetings.action.copy" : "meetings.action.copyFiltered")
+        let copied = copiedMode == mode
+        return Button {
+            let text = mode == .bySpeaker ? TranscriptMerger.groupedPlainText(meeting: meeting, language: loc.language) :
+                model.transcriptText(meeting, speakerFilter: filter.isEmpty ? nil : filter)
+            model.copyToPasteboard(text)
+            copiedMode = mode
+            copyFeedbackTask?.cancel()
+            copyFeedbackTask = Task {
                 try? await Task.sleep(for: .seconds(1.2))
-                justCopied = false
+                if !Task.isCancelled { copiedMode = nil }
             }
         } label: {
-            Label(justCopied ? loc.t("common.copied")
-                             : (filter.isEmpty ? loc.t("meetings.action.copy") : loc.t("meetings.action.copyFiltered")),
-                  systemImage: justCopied ? "checkmark" : "doc.on.doc")
+            Label(copied ? loc.t("common.copied") : label, systemImage: copied ? "checkmark" : "doc.on.doc")
         }
+        .accessibilityLabel(label)
         .disabled(meeting.segments.isEmpty)
     }
 
@@ -209,7 +233,13 @@ struct MeetingDetail: View {
     }
 
     private var detailLine: String {
-        var parts = [loc.longDate(meeting.createdAt), loc.timeText(meeting.createdAt), clockText(meeting.duration)]
+        var parts = [loc.longDate(meeting.createdAt), loc.timeText(meeting.createdAt)]
+        if meeting.status != .recording {
+            parts.append(clockText(meeting.duration))
+        }
+        if let section = model.meetingStore.sections.first(where: { $0.id == meeting.sectionID }) {
+            parts.append(loc.t("meetings.sections.current", section.name))
+        }
         if let engine = meeting.engineID {
             parts.append(engine.displayName)
         }
@@ -315,7 +345,9 @@ struct MeetingDetail: View {
             }
             .padding(18)
         case .recording:
-            statusMessage(symbol: "record.circle", title: loc.t("meetings.status.recording"), detail: nil)
+            let paused = model.isMeetingPaused(meeting.id)
+            statusMessage(symbol: paused ? "pause.circle" : "record.circle",
+                          title: loc.t(paused ? "meetings.recording.paused" : "meetings.status.recording"), detail: nil)
         }
     }
 

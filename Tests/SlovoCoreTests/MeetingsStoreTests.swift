@@ -53,6 +53,77 @@ final class MeetingsStoreTests: XCTestCase {
         XCTAssertEqual(meeting.title, MeetingRecorder.defaultTitle(for: meeting.createdAt))
     }
 
+    func testSectionsAndAssignmentsSurviveReopeningAlongsideOldMeetings() throws {
+        let store = MeetingStore(directories: directories)
+        var old = try store.create(title: "Old")
+        old.status = .recorded
+        store.update(old)
+        var meeting = try store.create(title: "New")
+        meeting.status = .recorded
+        store.update(meeting)
+        let section = try XCTUnwrap(store.createSection(name: "  My meetings "))
+        XCTAssertEqual(try store.createSection(name: "my MEETINGS"), section)
+        XCTAssertNil(try store.createSection(name: "  \n"))
+        let recordedInSection = try store.create(title: "Record in section", sectionID: section.id)
+        let initialRecord = try JSONDecoder().decode(MeetingRecord.self, from: Data(contentsOf: store.recordURL(for: recordedInSection.id)))
+        XCTAssertEqual(initialRecord.sectionID, section.id)
+        store.moveMeeting(meeting.id, to: section.id)
+        store.moveMeeting(meeting.id, to: UUID())
+        try store.flush()
+
+        let reloaded = MeetingStore(directories: directories)
+        XCTAssertEqual(reloaded.sections, [section])
+        XCTAssertEqual(reloaded.meeting(id: meeting.id)?.sectionID, section.id)
+        XCTAssertNil(reloaded.meeting(id: old.id)?.sectionID)
+        reloaded.moveMeeting(meeting.id, to: nil)
+        try reloaded.flush()
+        XCTAssertNil(MeetingStore(directories: directories).meeting(id: meeting.id)?.sectionID)
+    }
+
+    func testTrimWritesSelectedFramesToASeparateMeetingWithShiftedHighlights() async throws {
+        let store = MeetingStore(directories: directories)
+        let section = try XCTUnwrap(store.createSection(name: "Calls"))
+        var meeting = try store.create(title: "Call")
+        meeting.duration = 4
+        meeting.status = .transcribed
+        meeting.hasSystemAudio = true
+        meeting.highlights = [
+            MeetingHighlight(time: 0.5, note: nil, source: .recording, createdAt: Date()),
+            MeetingHighlight(time: 2.25, note: "Decision", source: .recording, createdAt: Date()),
+            MeetingHighlight(time: 3.5, note: nil, source: .recording, createdAt: Date())
+        ]
+        store.update(meeting)
+        store.moveMeeting(meeting.id, to: section.id)
+        try store.flush()
+        let original = [store.microphoneAudioURL(for: meeting.id), store.systemAudioURL(for: meeting.id)]
+        for (url, gain) in zip(original, [Float(1), Float(-1)]) {
+            let writer = try MeetingTrackWriter(url: url)
+            for value: Float in [0.125, 0.25, 0.5, 0.75] {
+                writer.append(Array(repeating: value * gain, count: 16_000))
+            }
+            writer.finish()
+        }
+        let originalBytes = try original.map { try Data(contentsOf: $0) }
+
+        let copy = try await store.trimmedCopy(of: meeting.id, from: 1.5, to: 2.75, title: "Call (clip)")
+
+        XCTAssertNotEqual(copy.id, meeting.id)
+        XCTAssertEqual(copy.sectionID, section.id)
+        XCTAssertEqual(copy.duration, 1.25)
+        XCTAssertEqual(copy.status, .recorded)
+        XCTAssertEqual(copy.highlights.map(\.time), [0.75])
+        XCTAssertEqual(copy.highlights.first?.note, "Decision")
+        for (track, gain) in [(store.microphoneAudioURL(for: copy.id), Float(1)),
+                              (store.systemAudioURL(for: copy.id), Float(-1))] {
+            let samples = try MeetingTrackReader(url: track).read(64_000)
+            XCTAssertEqual(samples.count, 20_000)
+            XCTAssertEqual(try XCTUnwrap(samples.first), 0.25 * gain, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(samples.last), 0.5 * gain, accuracy: 0.001)
+        }
+        XCTAssertEqual(try original.map { try Data(contentsOf: $0) }, originalBytes)
+        XCTAssertEqual(MeetingStore(directories: directories).meeting(id: copy.id), copy)
+    }
+
     func testMeetingsAreNewestFirst() throws {
         let store = MeetingStore(directories: directories)
         var old = try store.create(title: "Old")

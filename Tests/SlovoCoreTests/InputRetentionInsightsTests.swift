@@ -266,8 +266,8 @@ private final class FakeMeetingStore: MeetingStoring {
         self.meetings = meetings
     }
 
-    func create(title: String) throws -> MeetingRecord {
-        let record = MeetingRecord(title: title)
+    func create(title: String, sectionID: UUID?) throws -> MeetingRecord {
+        let record = MeetingRecord(title: title, sectionID: sectionID)
         meetings.insert(record, at: 0)
         return record
     }

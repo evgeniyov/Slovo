@@ -649,6 +649,63 @@ final class MeetingsRecorderTests: XCTestCase {
         XCTAssertEqual(Tracks(microphoneOn: true, microphoneStatus: .lost, systemAudioStatus: .unavailable("нет")), .neither)
     }
 
+    func testPauseDropsAudioOnBothTracksAndKeepsMomentsOnTheShorterTimeline() throws {
+        let meeting = try store.create(title: "Pause")
+        let uptime = SleepingClocks(awake: 1000, slept: 0)
+        let recorder = MeetingRecorder(store: store, settings: AppSettings(defaults: defaults), uptime: uptime)
+        let clock = HostClock()
+        recorder.hostTime = { clock.now() }
+        recorder.continuousUptime = { uptime.continuousUptime() }
+        let writers = try recorder.startSessionWithoutCapture(meetingID: meeting.id, originHostTime: clock.origin,
+                                                              systemTrack: true)
+        let system = try XCTUnwrap(writers.system)
+        func advance(_ seconds: TimeInterval) {
+            uptime.stayAwake(for: seconds)
+            clock.seconds += seconds
+        }
+        func deliver(_ value: Float, startingAt seconds: TimeInterval) {
+            let start = clock.origin + AudioConvertNanosToHostTime(UInt64(seconds * 1_000_000_000))
+            let samples = [Float](repeating: value, count: 16_000)
+            writers.microphone.append(samples, hostTime: start)
+            system.append(samples, hostTime: start)
+        }
+
+        deliver(0.25, startingAt: 0)
+        advance(1.5)
+        recorder.togglePause()
+        XCTAssertTrue(recorder.isPaused)
+        XCTAssertTrue(recorder.isMeetingRecording)
+        XCTAssertEqual(recorder.elapsed, 1.5, accuracy: 0.001)
+        XCTAssertNil(recorder.markMoment())
+        // These two buffers cross a boundary or lie entirely in the pause.
+        deliver(0.25, startingAt: 1)
+        deliver(0.75, startingAt: 2)
+        advance(3)
+        uptime.sleep(for: 15)
+        recorder.togglePause()
+        XCTAssertFalse(recorder.isPaused)
+        XCTAssertEqual(recorder.elapsed, 1.5, accuracy: 0.001)
+        deliver(0.5, startingAt: 4)
+        advance(0.5)
+        let moment = try XCTUnwrap(recorder.markMoment())
+        XCTAssertEqual(moment.time, 2, accuracy: 0.001)
+
+        recorder.togglePause()
+        deliver(0.75, startingAt: 5)
+        advance(5)
+        let stopped = try XCTUnwrap(recorder.stopImmediately())
+        XCTAssertEqual(stopped.duration, 2, accuracy: 0.001)
+        XCTAssertFalse(recorder.isMeetingRecording)
+        for url in [store.microphoneAudioURL(for: meeting.id), store.systemAudioURL(for: meeting.id)] {
+            let track = try MeetingTrackReader(url: url)
+            let samples = try track.read(48_000)
+            XCTAssertEqual(Double(samples.count), 32_000, accuracy: 2)
+            guard samples.count >= 31_500 else { continue }
+            XCTAssertEqual(MeetingAudioMath.rms(samples[500..<23_500]), 0.25, accuracy: 0.001)
+            XCTAssertEqual(MeetingAudioMath.rms(samples[24_500..<31_500]), 0.5, accuracy: 0.001)
+        }
+    }
+
     /// The premise the padding rests on, checked against this Mac rather than assumed.
     func testTheContinuousClockCountsSleepAndTheAwakeClockDoesNot() {
         let uptime = SystemUptime()

@@ -9,7 +9,7 @@ struct MeetingsScreen: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let meetings = model.meetingItems
+        let meetings = model.filteredMeetings
         let selectedID = model.selectedMeetingID.flatMap { id in meetings.first { $0.id == id }?.id } ?? meetings.first?.id
         VStack(alignment: .leading, spacing: 18) {
             PageHeader(loc.t("sidebar.meetings"), subtitle: loc.t("meetings.subtitle")) {
@@ -30,9 +30,13 @@ struct MeetingsScreen: View {
 
             RecordingPanel(recorder: model.meetingRecorder)
 
+            MeetingSectionPicker()
+
             if meetings.isEmpty {
-                EmptyStateCard(symbol: "person.2.wave.2", title: loc.t("meetings.empty.title"),
-                               message: loc.t("meetings.empty.message"))
+                let all = model.meetingSectionFilter == .all
+                EmptyStateCard(symbol: all ? "person.2.wave.2" : "folder",
+                               title: loc.t(all ? "meetings.empty.title" : "meetings.sections.empty"),
+                               message: loc.t(all ? "meetings.empty.message" : "meetings.sections.empty.detail"))
                 Spacer(minLength: 0)
             } else {
                 HStack(alignment: .top, spacing: 14) {
@@ -85,13 +89,8 @@ private struct NewRecordingButton: View {
     @ObservedObject var recorder: MeetingRecorder
 
     var body: some View {
-        let isBusy: Bool = {
-            if model.snapshot?.meetingRecording != nil { return true }
-            switch recorder.state {
-            case .recording, .stopping: return true
-            case .idle, .failed: return false
-            }
-        }()
+        let isBusy = recorder.isMeetingRecording || model.snapshot?.meetingRecording != nil
+        let destination = model.meetingStore.sections.first { $0.id == model.meetingSectionFilter.destination }
         HStack(spacing: 8) {
             Button {
                 model.startMeeting()
@@ -100,6 +99,7 @@ private struct NewRecordingButton: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(isBusy)
+            .help(destination.map { loc.t("meetings.sections.recordIn", $0.name) } ?? loc.t("meetings.newRecording"))
 
             ScreenCaptureButton(isBusy: isBusy)
         }
@@ -290,7 +290,7 @@ private struct RecordingPanel: View {
                   isMicrophoneOn: preview.isMicrophoneOn, isStopping: false)
         } else {
             switch recorder.state {
-            case let .recording(meetingID, _):
+            case let .recording(meetingID, _), let .paused(meetingID):
                 // The recorder's own value, which counts a sleep that uptime does not.
                 panel(meetingID: meetingID, elapsed: { recorder.elapsed },
                       microphone: recorder.microphoneLevel, system: recorder.systemLevel,
@@ -317,6 +317,7 @@ private struct RecordingPanel: View {
                        isStopping: Bool) -> some View {
         let meeting = meetingID.flatMap { id in model.meetingItems.first { $0.id == id } }
         let title = meeting?.title
+        let isPaused = meetingID.map(model.isMeetingPaused) ?? false
         let tracks = MeetingRecordingTracks(microphoneOn: isMicrophoneOn, microphoneStatus: microphoneStatus,
                                             systemAudioStatus: systemStatus)
         return VStack(alignment: .leading, spacing: 0) {
@@ -324,7 +325,8 @@ private struct RecordingPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
                         Circle().fill(theme.accent).frame(width: 8, height: 8)
-                        Text(isStopping ? loc.t("meetings.recording.stopping") : loc.t("meetings.recording.title"))
+                        Text(loc.t(isStopping ? "meetings.recording.stopping" :
+                                   isPaused ? "meetings.recording.paused" : "meetings.recording.title"))
                             .font(theme.captionMediumFont)
                             .foregroundStyle(theme.accentText)
                     }
@@ -341,7 +343,7 @@ private struct RecordingPanel: View {
                             .foregroundStyle(theme.textSecondary)
                             .lineLimit(1)
                     }
-                    if !isStopping {
+                    if !isStopping && !isPaused {
                         Text(tracksText(tracks, loc: loc))
                             .font(theme.captionMediumFont)
                             .foregroundStyle(tracks == .neither ? theme.warning : theme.textSecondary)
@@ -363,23 +365,36 @@ private struct RecordingPanel: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+                .opacity(isPaused ? 0 : 1)
+                .accessibilityHidden(isPaused)
 
                 VStack(alignment: .trailing, spacing: 8) {
-                    Button {
-                        model.stopMeeting()
-                    } label: {
-                        Label(loc.t("meetings.stop"), systemImage: "stop.fill")
+                    HStack(spacing: 8) {
+                        if meetingID != nil {
+                            Button {
+                                model.toggleMeetingPause()
+                            } label: {
+                                Label(loc.t(isPaused ? "meetings.recording.resume" : "meetings.recording.pause"),
+                                      systemImage: isPaused ? "play.fill" : "pause.fill")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                        }
+                        Button {
+                            model.stopMeeting()
+                        } label: {
+                            Label(loc.t("meetings.stop"), systemImage: "stop.fill")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(isStopping)
                     }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(isStopping)
-                    if meetingID != nil {
+                    if meetingID != nil && !isPaused {
                         microphoneButton(isOn: isMicrophoneOn)
                         markMomentButton(count: meeting?.highlights.count ?? 0)
                     }
                 }
                 .fixedSize()
             }
-            if meetingID != nil {
+            if meetingID != nil && !isPaused {
                 voiceIsolationNotice
             }
         }
@@ -597,7 +612,7 @@ private struct MeetingListRow: View {
         if let preview = model.snapshot?.meetingRecording {
             return preview.meetingID == meeting.id ? { preview.elapsed } : nil
         }
-        if case let .recording(meetingID, _) = model.meetingRecorder.state, meetingID == meeting.id {
+        if model.meetingRecorder.currentMeetingID == meeting.id {
             // The same sleep-aware value the recording panel shows.
             return { model.meetingRecorder.elapsed }
         }
@@ -615,7 +630,8 @@ private struct MeetingStatusBadge: View {
         case .transcribed:
             EmptyView()
         case .recording:
-            StatusBadge(text: loc.t("meetings.status.recording"), tone: .accent)
+            let paused = model.isMeetingPaused(meeting.id)
+            StatusBadge(text: loc.t(paused ? "meetings.status.paused" : "meetings.status.recording"), tone: .accent)
         case .recorded:
             StatusBadge(text: loc.t("meetings.status.recorded"), tone: .neutral)
         case .transcribing:

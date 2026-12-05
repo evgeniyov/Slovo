@@ -350,6 +350,7 @@ final class MeetingTrackWriter: @unchecked Sendable {
 
     let url: URL
     let originHostTime: UInt64
+    private let timeline: MeetingRecordingTimeline?
 
     /// The first write that failed, so the recording can end instead of ticking on over
     /// a track that stopped growing. Called once, on the writer's queue; set before the
@@ -378,7 +379,8 @@ final class MeetingTrackWriter: @unchecked Sendable {
     /// told apart from one that only ever held silence.
     private var wroteSound = false
 
-    init(url: URL, originHostTime: UInt64 = AudioGetCurrentHostTime()) throws {
+    init(url: URL, originHostTime: UInt64 = AudioGetCurrentHostTime(),
+         timeline: MeetingRecordingTimeline? = nil) throws {
         guard let format = MeetingAudioFormat.processingFormat else {
             throw MeetingErrors.unsupportedAudioFormat()
         }
@@ -391,6 +393,7 @@ final class MeetingTrackWriter: @unchecked Sendable {
         }
         self.url = url
         self.originHostTime = originHostTime
+        self.timeline = timeline
         self.format = format
         queue = DispatchQueue(label: "local.slovo.Slovo.MeetingTrackWriter", qos: .userInitiated)
     }
@@ -490,6 +493,28 @@ final class MeetingTrackWriter: @unchecked Sendable {
 
     private func write(_ samples: [Float], hostTime: UInt64?) {
         guard file != nil, !writeFailed else { return }
+        if let timeline {
+            let clock = timeline.snapshot()
+            if !clock.pauses.isEmpty {
+                // A converter tail without a timestamp can still contain samples from a pause.
+                guard let hostTime else { return }
+                let start = timeline.frame(at: hostTime)
+                for part in clock.retainedParts(of: start..<(start + Int64(samples.count))) {
+                    let omitted = clock.omittedFrames(before: part.lowerBound)
+                    let position = part.lowerBound - omitted + paddedFrames
+                    let gap = position - frames
+                    if gap > 0, omitted > 0 || gap > Int64(Self.gapTolerance * Double(MeetingAudioFormat.sampleRate)) {
+                        writeSilence(min(gap, Int64(Self.maximumGap * Double(MeetingAudioFormat.sampleRate))))
+                    }
+                    let first = Int(part.lowerBound - start) + (omitted == 0 ? 0 : Int(max(0, -gap)))
+                    let last = Int(part.upperBound - start)
+                    if first < last {
+                        writeSamples(Array(samples[first..<last]))
+                    }
+                }
+                return
+            }
+        }
         if let hostTime {
             let rate = Double(MeetingAudioFormat.sampleRate)
             let gap = Self.frame(at: hostTime, origin: originHostTime) + paddedFrames - frames

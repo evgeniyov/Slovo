@@ -19,6 +19,7 @@ public struct AppDirectories: Hashable, Sendable {
     public var snippetsFile: URL { base.appendingPathComponent("snippets.json") }
     public var notesFile: URL { base.appendingPathComponent("notes.json") }
     public var appCategoriesFile: URL { base.appendingPathComponent("app-categories.json") }
+    public var meetingSectionsFile: URL { base.appendingPathComponent("meeting-sections.json") }
     /// `Recordings/<yyyy-mm-dd>/<uuid>.wav`.
     public var recordingsFolder: URL { base.appendingPathComponent("Recordings", isDirectory: true) }
     /// `Meetings/<id>/`.

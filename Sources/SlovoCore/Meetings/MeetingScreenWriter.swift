@@ -24,6 +24,7 @@ final class MeetingScreenWriter: @unchecked Sendable {
 
     let url: URL
     let originHostTime: UInt64
+    private let timeline: MeetingRecordingTimeline?
 
     /// The first failure to start or to append; nothing is appended afterwards. Called
     /// once, from whatever queue `append` runs on.
@@ -38,6 +39,7 @@ final class MeetingScreenWriter: @unchecked Sendable {
     private(set) var wroteAnySamples = false
 
     init(url: URL, originHostTime: UInt64, width: Int, height: Int,
+         timeline: MeetingRecordingTimeline? = nil,
          onWriteFailure: ((Error) -> Void)? = nil) throws {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -63,13 +65,14 @@ final class MeetingScreenWriter: @unchecked Sendable {
         }
         self.url = url
         self.originHostTime = originHostTime
+        self.timeline = timeline
         self.onWriteFailure = onWriteFailure
     }
 
     /// Appends one sample buffer, starting the session from the shared origin on the
     /// first call. Drops the buffer instead of blocking when the writer is not ready.
     func append(_ sampleBuffer: CMSampleBuffer) {
-        guard !writeFailed else { return }
+        guard !writeFailed, let sampleBuffer = adjustedSample(sampleBuffer) else { return }
         if assetWriter.status == .unknown {
             // `startSession` raises unless writing really started, so a writer that could
             // not start (no room, no access) fails the track instead of the app.
@@ -92,6 +95,30 @@ final class MeetingScreenWriter: @unchecked Sendable {
         } else {
             fail()
         }
+    }
+
+    private func adjustedSample(_ sample: CMSampleBuffer) -> CMSampleBuffer? {
+        guard let timeline else { return sample }
+        let clock = timeline.snapshot()
+        guard !clock.pauses.isEmpty else { return sample }
+        let presentation = CMSampleBufferGetPresentationTimeStamp(sample)
+        guard presentation.isNumeric, presentation >= .zero else { return nil }
+        let frame = timeline.frame(at: CMClockConvertHostTimeToSystemUnits(presentation))
+        guard clock.includes(frame) else { return nil }
+        let removed = clock.omittedFrames(before: frame)
+        guard removed > 0 else { return sample }
+        let offset = CMTime(value: removed, timescale: Int32(MeetingAudioFormat.sampleRate))
+        var timing = CMSampleTimingInfo(duration: CMSampleBufferGetDuration(sample),
+                                        presentationTimeStamp: presentation - offset,
+                                        decodeTimeStamp: CMSampleBufferGetDecodeTimeStamp(sample))
+        if timing.decodeTimeStamp.isNumeric {
+            timing.decodeTimeStamp = timing.decodeTimeStamp - offset
+        }
+        var retimed: CMSampleBuffer?
+        CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sample,
+                                              sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                                              sampleBufferOut: &retimed)
+        return retimed
     }
 
     /// Finishes the file if a session ever started; call only once nothing can call

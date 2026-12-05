@@ -98,6 +98,7 @@ struct MeetingRecordingPreview {
     var isVoiceIsolationOn = false
     var microphoneStatus: MicrophoneStatus = .capturing
     var isMicrophoneOn = true
+    var isPaused = false
 }
 
 /// The result of Settings → Integrations → Check.
@@ -157,6 +158,17 @@ struct SnapshotContent {
     var mcpEnabled = false
 }
 
+enum MeetingSectionFilter: Hashable {
+    case all
+    case unfiled
+    case section(UUID)
+
+    var destination: UUID? {
+        if case let .section(id) = self { return id }
+        return nil
+    }
+}
+
 /// Owns every service and the navigation state the views share.
 @MainActor
 final class AppModel: ObservableObject {
@@ -166,6 +178,7 @@ final class AppModel: ObservableObject {
     @Published var isShortcutsPresented = false
     @Published var isTroubleshootingPresented = false
     @Published var selectedMeetingID: UUID?
+    @Published var meetingSectionFilter: MeetingSectionFilter = .all
     @Published var selectedNoteID: UUID?
     @Published var styleTab: StyleTab = .category(.personal)
     @Published var alert: AppAlert?
@@ -315,6 +328,7 @@ final class AppModel: ObservableObject {
             .store(in: &cancellables)
         // Which tracks a recording writes changes rarely, and the meeting card says it.
         Publishers.MergeMany(
+            meetingRecorder.$state.map { _ in () }.eraseToAnyPublisher(),
             meetingRecorder.$isMicrophoneOn.map { _ in () }.eraseToAnyPublisher(),
             meetingRecorder.$microphoneStatus.map { _ in () }.eraseToAnyPublisher(),
             meetingRecorder.$systemAudioStatus.map { _ in () }.eraseToAnyPublisher()
@@ -505,6 +519,18 @@ final class AppModel: ObservableObject {
 
     var meetingItems: [MeetingRecord] { snapshot?.meetings ?? meetingStore.meetings }
 
+    var filteredMeetings: [MeetingRecord] {
+        switch meetingSectionFilter {
+        case .all:
+            return meetingItems
+        case .unfiled:
+            let sectionIDs = Set(meetingStore.sections.map(\.id))
+            return meetingItems.filter { $0.sectionID.map(sectionIDs.contains) != true }
+        case let .section(id):
+            return meetingItems.filter { $0.sectionID == id }
+        }
+    }
+
     var microphones: [AudioInputDevice] { snapshot?.microphones ?? audioDevices.devices }
 
     var isLaunchAtLoginEnabled: Bool { snapshot?.launchAtLogin ?? loginItem.isEnabled }
@@ -648,10 +674,11 @@ final class AppModel: ObservableObject {
 
     /// Starts a meeting recording and shows it.
     func startMeeting() {
+        let sectionID = meetingSectionFilter.destination
         Task {
             do {
-                let meeting = try await meetingRecorder.start()
-                selectedMeetingID = meeting.id
+                let meeting = try await meetingRecorder.start(sectionID: sectionID)
+                selectMeeting(meeting)
                 selectedScreen = .meetings
                 // The recording carries on with the microphone alone, so without this the
                 // only sign that the screen was not captured is a caption on the panel.
@@ -662,6 +689,37 @@ final class AppModel: ObservableObject {
                 presentAlert(AppAlert(title: localizer.t("meetings.error.start"), message: error.localizedDescription))
             }
         }
+    }
+
+    func selectMeeting(_ meeting: MeetingRecord) {
+        if meetingSectionFilter != .all, meeting.sectionID != meetingSectionFilter.destination {
+            meetingSectionFilter = meeting.sectionID.map(MeetingSectionFilter.section) ?? .unfiled
+        }
+        selectedMeetingID = meeting.id
+    }
+
+    func createMeetingSection(_ name: String) throws {
+        guard let section = try meetingStore.createSection(name: name) else { return }
+        meetingSectionFilter = .section(section.id)
+    }
+
+    func moveMeeting(_ id: UUID, to sectionID: UUID?) {
+        meetingStore.moveMeeting(id, to: sectionID)
+        if let meeting = meetingStore.meeting(id: id) {
+            selectMeeting(meeting)
+        }
+    }
+
+    func toggleMeetingPause() {
+        guard snapshot == nil else { return }
+        meetingRecorder.togglePause()
+    }
+
+    func isMeetingPaused(_ id: UUID) -> Bool {
+        if let preview = snapshot?.meetingRecording {
+            return preview.meetingID == id && preview.isPaused
+        }
+        return meetingRecorder.currentMeetingID == id && meetingRecorder.isPaused
     }
 
     /// Asks macOS for Screen Recording access the moment screen recording is switched on,
@@ -687,7 +745,7 @@ final class AppModel: ObservableObject {
     func stopMeeting() {
         Task {
             guard let meeting = await meetingRecorder.stop() else { return }
-            selectedMeetingID = meeting.id
+            selectMeeting(meeting)
             transcribeMeeting(meeting.id)
         }
     }
@@ -741,19 +799,20 @@ final class AppModel: ObservableObject {
         panel.canChooseFiles = true
         guard panel.runModal() == .OK else { return }
         let urls = panel.urls
+        let sectionID = meetingSectionFilter.destination
         Task {
             for url in urls {
-                await importMeetingFile(at: url)
+                await importMeetingFile(at: url, sectionID: sectionID)
             }
         }
     }
 
     /// Mirrors `stopMeeting()`: creates the meeting and its audio, then transcribes it the
     /// same way a fresh recording would be.
-    private func importMeetingFile(at url: URL) async {
+    private func importMeetingFile(at url: URL, sectionID: UUID?) async {
         do {
-            let meeting = try await inboxImporter.importPickedFile(at: url)
-            selectedMeetingID = meeting.id
+            let meeting = try await inboxImporter.importPickedFile(at: url, sectionID: sectionID)
+            selectMeeting(meeting)
             selectedScreen = .meetings
             transcribeMeeting(meeting.id)
         } catch {
@@ -985,7 +1044,7 @@ final class AppModel: ObservableObject {
     /// The tracks a meeting is recording right now; nil unless it is the one recording.
     func liveTracks(of meetingID: UUID) -> MeetingRecordingTracks? {
         if let snapshot {
-            guard let preview = snapshot.meetingRecording, preview.meetingID == meetingID else { return nil }
+            guard let preview = snapshot.meetingRecording, preview.meetingID == meetingID, !preview.isPaused else { return nil }
             return MeetingRecordingTracks(microphoneOn: preview.isMicrophoneOn, microphoneStatus: preview.microphoneStatus,
                                           systemAudioStatus: preview.systemAudioStatus)
         }
@@ -1150,7 +1209,7 @@ final class AppModel: ObservableObject {
     /// Stores that found a damaged file moved it aside and started empty; say so once.
     private func reportDamagedFiles() {
         let warnings = [history.loadWarning, dictionary.loadWarning, snippets.loadWarning, notes.loadWarning,
-                        categories.loadWarning].compactMap { $0 }
+                        categories.loadWarning, meetingStore.sectionLoadWarning].compactMap { $0 }
         guard !warnings.isEmpty else { return }
         for warning in warnings {
             log.error("\(warning, privacy: .public)")

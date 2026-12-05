@@ -105,6 +105,20 @@ final class MeetingsMergerTests: XCTestCase {
         XCTAssertEqual(TranscriptMerger.plainText(segments: segments, language: .en), "[00:01] Me: One\n[00:03] Others: Two")
     }
 
+    func testCopyBySpeakerIncludesAllTurnsWithNamesAndTimestamps() {
+        let meeting = MeetingRecord(title: "Conversation", segments: [
+            TranscriptSegment(start: 3, end: 4, speaker: .me, text: "First", speakerID: "mic-1"),
+            TranscriptSegment(start: 4, end: 5, speaker: .me, text: "Reply", speakerID: "mic-2"),
+            TranscriptSegment(start: 8, end: 9, speaker: .me, text: "Last", speakerID: "mic-1")
+        ], speakers: [
+            MeetingSpeaker(id: "mic-1", track: .microphone, number: 1, displayName: "Anna", colorIndex: 0),
+            MeetingSpeaker(id: "mic-2", track: .microphone, number: 2, displayName: "Oleg", colorIndex: 1)
+        ])
+
+        XCTAssertEqual(TranscriptMerger.groupedPlainText(meeting: meeting, language: .en),
+                       "Anna\n[00:03] First\n[00:08] Last\n\nOleg\n[00:04] Reply")
+    }
+
     // MARK: - Display lines
 
     func testLinesJoinOneSpeakerAcrossGapsOfAtMostThreeSeconds() {

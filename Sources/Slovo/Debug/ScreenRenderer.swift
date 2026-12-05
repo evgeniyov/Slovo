@@ -135,6 +135,9 @@ private struct RenderSession {
             systemAudioStatus: .capturing, isVoiceIsolationOn: true)
         model.selectedMeetingID = fixtures.transcribingMeetingID
         window("screen-meetings-recording")
+        model.snapshot?.meetingRecording?.isPaused = true
+        model.selectedMeetingID = fixtures.recordingMeetingID
+        window("screen-meetings-paused")
 
         renderMeetingStates()
 
@@ -231,6 +234,12 @@ private struct RenderSession {
         }
 
         let cowork = fixtures.cowork
+        render("sheet-meeting-trim", width: 480, height: nil) {
+            MeetingTrimSheet(meeting: cowork)
+        }
+        render("sheet-meeting-section", width: 480, height: nil) {
+            NewMeetingSectionSheet()
+        }
         render("sheet-reprocess", width: 480, height: nil) {
             ReprocessSheet(meeting: cowork, initial: MeetingProcessingOptions(
                 mode: .speakersOnly, separateSpeakers: true, expectedSpeakers: 3, engineID: .parakeet))

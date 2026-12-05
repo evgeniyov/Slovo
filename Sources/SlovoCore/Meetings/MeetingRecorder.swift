@@ -98,13 +98,20 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         availableSpace = { MeetingRecorder.availableBytes(at: meetingsFolder) }
     }
 
-    /// True while recording and while the files are being closed after stop.
+    /// True while a meeting is recording, paused, or closing its files.
     public var isMeetingRecording: Bool {
         switch state {
-        case .recording, .stopping: return true
+        case .recording, .paused, .stopping: return true
         case .idle, .failed: return false
         }
     }
+
+    public var isPaused: Bool {
+        if case .paused = state { return true }
+        return false
+    }
+
+    public var canTogglePause: Bool { session != nil && session?.isEnding == false }
 
     /// The id of the meeting being recorded.
     public var currentMeetingID: UUID? {
@@ -125,7 +132,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
 
     /// Creates the meeting and starts both tracks. A system audio failure does not
     /// stop the recording; it shows in `systemAudioStatus`.
-    public func start() async throws -> MeetingRecord {
+    public func start(sectionID: UUID? = nil) async throws -> MeetingRecord {
         guard session == nil, !starting, !isMeetingRecording else {
             throw MeetingErrors.alreadyRecording()
         }
@@ -153,18 +160,22 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
 
         var meeting: MeetingRecord
         do {
-            meeting = try store.create(title: MeetingTitles.defaultTitle(for: Date(), language: settings.appLanguage))
+            meeting = try store.create(title: MeetingTitles.defaultTitle(for: Date(), language: settings.appLanguage),
+                                       sectionID: sectionID)
         } catch {
             state = .failed(error.localizedDescription)
             throw error
         }
 
         let origin = AudioGetCurrentHostTime()
+        let timeline = MeetingRecordingTimeline(origin: origin)
+        let startedAt = uptime.uptime()
         let microphoneOn = settings.recordMicrophone
         let microphone: MeetingMicrophoneCapture
         let microphoneWriter: MeetingTrackWriter
         do {
-            microphoneWriter = try MeetingTrackWriter(url: store.microphoneAudioURL(for: meeting.id), originHostTime: origin)
+            microphoneWriter = try MeetingTrackWriter(url: store.microphoneAudioURL(for: meeting.id),
+                                                      originHostTime: origin, timeline: timeline)
             // Gated before capture starts, so a meeting that begins with the microphone off
             // never has a first buffer of the room on it.
             microphoneWriter.isMuted = !microphoneOn
@@ -197,16 +208,16 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         // `system.caf`'s usual system-wide tap; starting both would defeat the point of
         // scoping down to just that app, so the tap is skipped in that case.
         let (system, screen) = await startAdditionalTracks(
-            startSystem: { await self.startSystemAudio(meetingID: meeting.id, origin: origin) },
+            startSystem: { await self.startSystemAudio(meetingID: meeting.id, timeline: timeline) },
             startScreen: { captureAppAudio in
-                await self.startScreenRecording(meetingID: meeting.id, origin: origin,
+                await self.startScreenRecording(meetingID: meeting.id, timeline: timeline,
                                                 captureAppAudio: captureAppAudio)
             })
+        meeting = store.meetings.first(where: { $0.id == meeting.id }) ?? meeting
         meeting.hasSystemAudio = system != nil || screen?.audioWriter != nil
         meeting.hasScreenRecording = screen != nil
         store.update(meeting)
 
-        let startedAt = uptime.uptime()
         // Idle system sleep is a minute on battery, and a sleeping Mac records nothing.
         // `beginActivity` holds the same PreventUserIdleSystemSleep assertion that an
         // `IOPMAssertionCreateWithName` call would take, so one of the two is enough.
@@ -214,7 +225,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         // padded on wake rather than assumed away.
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
                                                              reason: "Recording a meeting")
-        session = RecordingSession(meetingID: meeting.id, startedAt: startedAt, originHostTime: origin,
+        session = RecordingSession(meetingID: meeting.id, startedAt: startedAt, timeline: timeline,
                                    microphone: microphone, microphoneWriter: microphoneWriter, systemTap: system?.tap,
                                    systemWriter: system?.writer ?? screen?.audioWriter, screenCapture: screen?.capture,
                                    screenWriter: screen?.videoWriter, activity: activity)
@@ -225,7 +236,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         sleptBeforeStart = continuousUptime() - uptime.uptime()
         state = .recording(meetingID: meeting.id, startedAt: startedAt)
         startWakeWatch()
-        startTicker(startedAt: startedAt)
+        startTicker()
         logger.info("Meeting recording started")
         let events = eventsDuringStart
         eventsDuringStart = []
@@ -233,6 +244,31 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
             await event()
         }
         return store.meetings.first(where: { $0.id == meeting.id }) ?? meeting
+    }
+
+    /// Keeps the capture session open so the same devices can resume immediately.
+    public func togglePause() {
+        guard let session, !session.isEnding else { return }
+        checkForSleep()
+        guard !session.isEnding else { return }
+        let now = hostTime()
+        if isPaused {
+            session.timeline.resume(at: now)
+            state = .recording(meetingID: session.meetingID, startedAt: session.startedAt)
+        } else {
+            session.timeline.pause(at: now)
+            microphoneLevel = 0
+            systemLevel = 0
+            state = .paused(meetingID: session.meetingID)
+        }
+        elapsed = duration(of: session)
+    }
+
+    private func duration(of session: RecordingSession) -> TimeInterval {
+        let frame = session.timeline.frame(at: hostTime())
+        let omitted = session.timeline.snapshot().omittedFrames(before: frame)
+        return max(0, uptime.uptime() - session.startedAt - Double(omitted) / Double(MeetingAudioFormat.sampleRate))
+            + session.sleptSeconds
     }
 
     /// Stops both tracks and marks the meeting `.recorded`; nil when nothing was recording.
@@ -243,7 +279,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         guard let session else { return nil }
         self.session = nil
         state = .stopping
-        let duration = max(0, uptime.uptime() - session.startedAt) + session.sleptSeconds
+        let duration = duration(of: session)
         let result = await Self.offMainActor { session.finish() }
         return finalize(session, result: result, duration: duration)
     }
@@ -264,8 +300,9 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         // The host clock stands still while the Mac sleeps, so the silence the tracks were
         // padded with is added back; without it a mark made after a sleep would sit
         // earlier on the track than the moment it names.
-        let frame = MeetingTrackWriter.frame(at: hostTime(), origin: session.originHostTime)
-        let time = Double(frame) / Double(MeetingAudioFormat.sampleRate) + session.sleptSeconds
+        let frame = session.timeline.frame(at: hostTime())
+        let omitted = session.timeline.snapshot().omittedFrames(before: frame)
+        let time = Double(frame - omitted) / Double(MeetingAudioFormat.sampleRate) + session.sleptSeconds
         if let previous = sessionMoment, abs(time - previous.time) < Self.momentDeduplicationSeconds {
             return previous
         }
@@ -314,19 +351,21 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
                                     systemTrack: Bool = false) throws -> (microphone: MeetingTrackWriter,
                                                                           system: MeetingTrackWriter?) {
         guard session == nil, !starting, !isMeetingRecording else { throw MeetingErrors.alreadyRecording() }
-        let writer = try MeetingTrackWriter(url: store.microphoneAudioURL(for: meetingID), originHostTime: originHostTime)
+        let timeline = MeetingRecordingTimeline(origin: originHostTime)
+        let writer = try MeetingTrackWriter(url: store.microphoneAudioURL(for: meetingID),
+                                            originHostTime: originHostTime, timeline: timeline)
         let microphoneOn = settings.recordMicrophone
         writer.isMuted = !microphoneOn
         endRecordingOnMicrophoneWriteFailure(writer)
         var system: MeetingTrackWriter?
         if systemTrack {
             let systemWriter = try MeetingTrackWriter(url: store.systemAudioURL(for: meetingID),
-                                                      originHostTime: originHostTime)
+                                                      originHostTime: originHostTime, timeline: timeline)
             dropSystemTrackOnWriteFailure(systemWriter)
             system = systemWriter
         }
         let startedAt = uptime.uptime()
-        session = RecordingSession(meetingID: meetingID, startedAt: startedAt, originHostTime: originHostTime,
+        session = RecordingSession(meetingID: meetingID, startedAt: startedAt, timeline: timeline,
                                    microphone: MeetingMicrophoneCapture(writer: writer, deviceUID: nil),
                                    microphoneWriter: writer, systemTap: nil, systemWriter: system, activity: nil)
         sessionMoment = nil
@@ -347,7 +386,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         guard let session else { return nil }
         self.session = nil
         state = .stopping
-        let duration = max(0, uptime.uptime() - session.startedAt) + session.sleptSeconds
+        let duration = duration(of: session)
         return finalize(session, result: session.finish(), duration: duration)
     }
 
@@ -380,7 +419,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         return (system, screen)
     }
 
-    private func startSystemAudio(meetingID: UUID, origin: UInt64) async -> (tap: SystemAudioTap, writer: MeetingTrackWriter)? {
+    private func startSystemAudio(meetingID: UUID, timeline: MeetingRecordingTimeline) async -> (tap: SystemAudioTap, writer: MeetingTrackWriter)? {
         guard settings.recordSystemAudio else {
             systemAudioStatus = .off
             return nil
@@ -409,7 +448,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
             Task { @MainActor in self?.systemAudioReconnected(tapID: tapID) }
         }
         do {
-            let writer = try MeetingTrackWriter(url: url, originHostTime: origin)
+            let writer = try MeetingTrackWriter(url: url, originHostTime: timeline.origin, timeline: timeline)
             dropSystemTrackOnWriteFailure(writer)
             do {
                 try await Self.offMainActor { try tap.start(writer: writer) }
@@ -431,7 +470,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
     /// (started separately, in `start()`); one app's video instead brings its own audio,
     /// written to that same file in place of a tap, so `audioWriter` is only ever set
     /// for `.application`.
-    private func startScreenRecording(meetingID: UUID, origin: UInt64, captureAppAudio: Bool)
+    private func startScreenRecording(meetingID: UUID, timeline: MeetingRecordingTimeline, captureAppAudio: Bool)
         async -> (capture: MeetingScreenCapture, videoWriter: MeetingScreenWriter, audioWriter: MeetingTrackWriter?)? {
         guard settings.recordScreen else {
             screenRecordingStatus = .off
@@ -458,7 +497,8 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         }
         if captureAppAudio {
             do {
-                let writer = try MeetingTrackWriter(url: store.systemAudioURL(for: meetingID), originHostTime: origin)
+                let writer = try MeetingTrackWriter(url: store.systemAudioURL(for: meetingID),
+                                                    originHostTime: timeline.origin, timeline: timeline)
                 // The write-failure path is identical to a system-wide tap's: end this
                 // track with what it holds, keep the meeting going, and say so through the
                 // same status the "System audio" meter already reads.
@@ -487,7 +527,8 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         do {
             try await Self.offMainActor {
                 try capture.start(target: target, audioWriter: audioWriter) { width, height in
-                    let writer = try MeetingScreenWriter(url: videoURL, originHostTime: origin, width: width, height: height,
+                    let writer = try MeetingScreenWriter(url: videoURL, originHostTime: timeline.origin,
+                                                         width: width, height: height, timeline: timeline,
                                                          onWriteFailure: videoFailed)
                     createdVideoWriter = writer
                     return writer
@@ -847,14 +888,14 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
     }
 
     func receiveMicrophoneLevel(_ level: Float) {
-        guard session != nil else { return }
+        guard session != nil, !isPaused else { return }
         // Capture goes on while the microphone is off; the meter must not suggest that
         // anything of it reaches the track.
         microphoneLevel = isMicrophoneOn ? Self.smoothed(microphoneLevel, toward: level) : 0
     }
 
     private func receiveSystemLevel(_ level: Float) {
-        guard session != nil else { return }
+        guard session != nil, !isPaused else { return }
         systemLevel = Self.smoothed(systemLevel, toward: level)
     }
 
@@ -868,14 +909,16 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         systemAudioStatus = .capturing
     }
 
-    private func startTicker(startedAt: TimeInterval) {
+    private func startTicker() {
         ticker?.cancel()
         var tick = 0
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
+                guard let self, let session = self.session else { return }
                 self.checkForSleep()
-                self.elapsed = max(0, self.uptime.uptime() - startedAt) + (self.session?.sleptSeconds ?? 0)
+                if !self.isPaused {
+                    self.elapsed = self.duration(of: session)
+                }
                 tick += 1
                 // Every 30 s: cheap enough to poll, and neither check has to depend on a
                 // notification arriving, the same caution the wake observer's own doc
@@ -923,7 +966,11 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         guard let session, !session.isEnding else { return }
         let slept = continuousUptime() - uptime.uptime() - sleptBeforeStart - session.sleptSeconds
         guard slept >= Self.minimumSleepSeconds else { return }
-        padForSleep(seconds: slept)
+        if isPaused {
+            sleptBeforeStart += slept
+        } else {
+            padForSleep(seconds: slept)
+        }
     }
 
     /// Fills both tracks with silence for a slept interval. `mach_absolute_time`,
@@ -1038,8 +1085,7 @@ private final class RecordingSession: @unchecked Sendable {
 
     let meetingID: UUID
     let startedAt: TimeInterval
-    /// The host time both track writers count frames from.
-    let originHostTime: UInt64
+    let timeline: MeetingRecordingTimeline
     let microphone: MeetingMicrophoneCapture
     let microphoneWriter: MeetingTrackWriter
     /// Cleared when the optional system track fails: the meeting goes on without it.
@@ -1061,13 +1107,13 @@ private final class RecordingSession: @unchecked Sendable {
     /// Keeps the Mac awake while the meeting records; ended once, when it stops.
     private var activity: NSObjectProtocol?
 
-    init(meetingID: UUID, startedAt: TimeInterval, originHostTime: UInt64, microphone: MeetingMicrophoneCapture,
+    init(meetingID: UUID, startedAt: TimeInterval, timeline: MeetingRecordingTimeline, microphone: MeetingMicrophoneCapture,
          microphoneWriter: MeetingTrackWriter, systemTap: SystemAudioTap?, systemWriter: MeetingTrackWriter?,
          screenCapture: MeetingScreenCapture? = nil, screenWriter: MeetingScreenWriter? = nil,
          activity: NSObjectProtocol?) {
         self.meetingID = meetingID
         self.startedAt = startedAt
-        self.originHostTime = originHostTime
+        self.timeline = timeline
         self.microphone = microphone
         self.microphoneWriter = microphoneWriter
         self.systemTap = systemTap
@@ -1088,12 +1134,14 @@ private final class RecordingSession: @unchecked Sendable {
     /// mode `systemTap` is nil and `screenCapture` is the source of `system.caf` instead.
     func finish() -> Result {
         microphone.stop()
-        let heard = systemTap?.heardSignal ?? screenCapture?.heardAudioSignal ?? false
+        let detectedSystemAudio = systemTap?.heardSignal ?? screenCapture?.heardAudioSignal
         systemTap?.stop()
         screenCapture?.stop()
+        let systemFrames = systemWriter?.finish() ?? 0
+        let heard = timeline.snapshot().pauses.isEmpty ? detectedSystemAudio : nil
         return Result(microphoneFrames: microphoneWriter.finish(),
-                      systemFrames: systemWriter?.finish() ?? 0,
-                      heardSystemAudio: heard,
+                      systemFrames: systemFrames,
+                      heardSystemAudio: heard ?? systemWriter?.hasSound ?? false,
                       wroteScreenRecording: screenWriter?.finish() ?? false)
     }
 }

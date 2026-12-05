@@ -212,7 +212,7 @@ public protocol MeetingStoring: AnyObject {
     /// Newest first.
     var meetings: [MeetingRecord] { get }
     /// Creates the meeting folder and its `meeting.json`.
-    func create(title: String) throws -> MeetingRecord
+    func create(title: String, sectionID: UUID?) throws -> MeetingRecord
     func update(_ meeting: MeetingRecord)
     /// Removes the whole meeting folder.
     func delete(id: UUID)

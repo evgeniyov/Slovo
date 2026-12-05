@@ -315,6 +315,20 @@ extension TranscriptMerger {
             .joined(separator: "\n")
     }
 
+    public static func groupedPlainText(meeting: MeetingRecord, language: AppLanguage? = nil) -> String {
+        let resolved = language ?? AppLanguage.saved()
+        let lines = Dictionary(grouping: lines(for: meeting), by: \.speakerID)
+        return meeting.effectiveSpeakers.compactMap { speaker -> String? in
+            guard let spoken = lines[speaker.id] else { return nil }
+            let name = speakerLabel(speaker, in: meeting, language: resolved)
+            let quotes = spoken.map { line in
+                let star = line.highlightIDs.isEmpty ? "" : "\(highlightMark) "
+                return "[\(timestamp(line.start))] \(star)\(line.text)"
+            }
+            return ([name] + quotes).joined(separator: "\n")
+        }.joined(separator: "\n\n")
+    }
+
     /// The line a highlight belongs to: the line containing its time, else the last line
     /// that ended within 10 s before it (people press after hearing the important part),
     /// else the next line starting within 5 s after it; nil when none is that close.

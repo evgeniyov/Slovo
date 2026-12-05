@@ -329,11 +329,13 @@ final class InboxImporterTests: XCTestCase {
     func testAPickedFileIsNamedAfterItselfAndLeftWhereItWas() async throws {
         let modified = Date(timeIntervalSinceNow: -3600)
         let url = try writeManualFile(named: "Обсуждение БФЛ.caf", seconds: 2, modified: modified)
+        let section = try XCTUnwrap(store.createSection(name: "Discussions"))
 
-        let meeting = try await makeImporter().importPickedFile(at: url)
+        let meeting = try await makeImporter().importPickedFile(at: url, sectionID: section.id)
 
         XCTAssertEqual(store.meetings.count, 1)
         XCTAssertEqual(meeting.title, "Обсуждение БФЛ")
+        XCTAssertEqual(meeting.sectionID, section.id)
         XCTAssertEqual(meeting.createdAt.timeIntervalSince(modified), 0, accuracy: 1)
         XCTAssertEqual(meeting.duration, 2, accuracy: 0.05)
         XCTAssertTrue(meeting.hasAudio)

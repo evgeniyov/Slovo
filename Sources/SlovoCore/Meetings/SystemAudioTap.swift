@@ -142,7 +142,16 @@ private final class TapProcessor: @unchecked Sendable {
 
         let converted = resampler.process(mono)
         let stamp = time.pointee
-        writer.append(converted, hostTime: stamp.mFlags.contains(.hostTimeValid) ? stamp.mHostTime : nil)
+        let hostTime: UInt64
+        if stamp.mFlags.contains(.hostTimeValid) {
+            hostTime = stamp.mHostTime
+        } else {
+            let now = AudioGetCurrentHostTime()
+            let seconds = Double(mono.count) / resampler.sourceSampleRate
+            let length = AudioConvertNanosToHostTime(UInt64(seconds * 1_000_000_000))
+            hostTime = now - min(now, length)
+        }
+        writer.append(converted, hostTime: hostTime)
         if let level = meter.consume(converted) {
             onLevel?(level)
         }

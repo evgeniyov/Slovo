@@ -308,7 +308,8 @@ public final class InboxImporter {
             return
         }
 
-        let created = try store.create(title: clip.sidecar?.title ?? MeetingTitles.defaultTitle(for: clip.recordedAt))
+        let created = try store.create(title: clip.sidecar?.title ?? MeetingTitles.defaultTitle(for: clip.recordedAt),
+                                       sectionID: nil)
         // From here on the clip carries its meeting's id: a crash or a quit before it reaches
         // `Imported/` finishes this meeting at the next sweep instead of making a second one.
         let claimed = directories.inboxFolder.appendingPathComponent(Self.claimName(for: created.id, name: name))
@@ -401,7 +402,7 @@ public final class InboxImporter {
     /// into the transient Inbox, this is the user's own copy, sitting wherever they keep it.
     /// Mirrors `MeetingRecorder.stop()`: it only creates the meeting and its audio track,
     /// so the caller starts transcription the same way it would for a fresh recording.
-    public func importPickedFile(at url: URL) async throws -> MeetingRecord {
+    public func importPickedFile(at url: URL, sectionID: UUID? = nil) async throws -> MeetingRecord {
         let now = Date()
         let recordedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
         let audio = try await stageAudio(from: url)
@@ -409,7 +410,7 @@ public final class InboxImporter {
         guard audio.duration >= Self.minimumSeconds else {
             throw MeetingErrors.fileTooShort()
         }
-        let created = try store.create(title: Self.title(fromFileName: url, recordedAt: recordedAt))
+        let created = try store.create(title: Self.title(fromFileName: url, recordedAt: recordedAt), sectionID: sectionID)
         let meeting = try fill(created, audio: audio, recordedAt: recordedAt, storedAt: now)
         logger.info("Imported \(url.lastPathComponent, privacy: .public) as a \(Int(audio.duration), privacy: .public) s meeting")
         return meeting

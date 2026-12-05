@@ -70,8 +70,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .recording: status = loc.t("menu.status.recording")
         case .processing: status = loc.t("menu.status.processing")
         case .idle, .message:
-            status = isMeetingRecording ? loc.t("flowbar.meetingInProgress")
-                                        : loc.t("flowbar.hint", model.settings.dictationKey.symbol)
+            if model.meetingRecorder.isPaused {
+                status = loc.t("meetings.recording.paused")
+            } else {
+                status = isMeetingRecording ? loc.t("flowbar.meetingInProgress")
+                                            : loc.t("flowbar.hint", model.settings.dictationKey.symbol)
+            }
         }
         let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
         statusItem.isEnabled = false
@@ -105,9 +109,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
         if isMeetingRecording {
             menu.addItem(item(loc.t("menu.stopMeeting")) { [model] in model.stopMeeting() })
+            let paused = model.meetingRecorder.isPaused
+            let pause = item(loc.t(paused ? "meetings.recording.resume" : "meetings.recording.pause")) { [model] in
+                model.toggleMeetingPause()
+            }
+            pause.isEnabled = model.meetingRecorder.canTogglePause
+            menu.addItem(pause)
             // During a call the window is behind the call app, so the switch is here too;
             // the check mark is its state.
             let microphone = item(loc.t("menu.recordMicrophone")) { [model] in model.toggleMeetingMicrophone() }
+            microphone.isEnabled = !paused && model.meetingRecorder.canTogglePause
             microphone.state = model.meetingRecorder.isMicrophoneOn ? .on : .off
             let microphoneShortcut = model.settings.microphoneShortcut
             if microphoneShortcut.keyCode == 32 {
@@ -116,6 +127,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             }
             menu.addItem(microphone)
             let mark = item(loc.t("menu.markMoment")) { [model] in model.markMoment() }
+            mark.isEnabled = !paused && model.meetingRecorder.canTogglePause
             // The global shortcut does the marking; the menu only shows it.
             let shortcut = model.settings.highlightShortcut
             if shortcut.keyCode == 46 {
@@ -179,7 +191,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func updateIcon() {
         let symbol: String
-        if model.meetingRecorder.isMeetingRecording {
+        if model.meetingRecorder.isPaused {
+            symbol = "pause.circle"
+        } else if model.meetingRecorder.isMeetingRecording {
             // The recording goes on without the microphone, so the icon warns rather than
             // stops: it returns to the plain dot as soon as a device comes back. A microphone
             // switched off on purpose shows too, so the state can be checked without the window.

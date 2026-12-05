@@ -1187,8 +1187,8 @@ private final class SpyStore: MeetingStoring {
         base.meetings
     }
 
-    func create(title: String) throws -> MeetingRecord {
-        try base.create(title: title)
+    func create(title: String, sectionID: UUID?) throws -> MeetingRecord {
+        try base.create(title: title, sectionID: sectionID)
     }
 
     func update(_ meeting: MeetingRecord) {

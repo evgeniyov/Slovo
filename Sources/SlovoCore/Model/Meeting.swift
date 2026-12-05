@@ -404,6 +404,16 @@ public enum MeetingStatus: String, Codable, Sendable {
     case failed
 }
 
+public struct MeetingSection: Codable, Hashable, Sendable, Identifiable {
+    public let id: UUID
+    public let name: String
+
+    init(name: String) {
+        id = UUID()
+        self.name = name
+    }
+}
+
 /// A meeting as stored in `Meetings/<id>/meeting.json`.
 ///
 /// Decoding is tolerant, because a file that fails to decode is moved aside as
@@ -417,6 +427,7 @@ public struct MeetingRecord: Codable, Hashable, Sendable, Identifiable {
 
     public var id: UUID
     public var title: String
+    public var sectionID: UUID?
     public var createdAt: Date
     public var duration: TimeInterval
     public var status: MeetingStatus
@@ -460,9 +471,10 @@ public struct MeetingRecord: Codable, Hashable, Sendable, Identifiable {
                 speakers: [MeetingSpeaker] = [], highlights: [MeetingHighlight] = [],
                 diarization: MeetingDiarization? = nil, source: MeetingSource? = nil,
                 audioStoredAt: Date? = nil, formatVersion: Int = MeetingRecord.currentFormatVersion,
-                highestSpeakerNumber: Int? = nil, claudeNotes: MeetingNotes? = nil) {
+                highestSpeakerNumber: Int? = nil, claudeNotes: MeetingNotes? = nil, sectionID: UUID? = nil) {
         self.id = id
         self.title = title
+        self.sectionID = sectionID
         self.createdAt = createdAt
         self.duration = duration
         self.status = status
@@ -485,13 +497,14 @@ public struct MeetingRecord: Codable, Hashable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, title, createdAt, duration, status, hasSystemAudio, hasAudio, engineID, segments, errorMessage
         case speakers, highlights, diarization, source, audioStoredAt, formatVersion, highestSpeakerNumber
-        case claudeNotes, hasScreenRecording
+        case claudeNotes, hasScreenRecording, sectionID
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         title = try container.decode(String.self, forKey: .title)
+        sectionID = try? container.decodeIfPresent(UUID.self, forKey: .sectionID)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         duration = MeetingTime.clamped(try container.decode(TimeInterval.self, forKey: .duration))
         hasSystemAudio = try container.decode(Bool.self, forKey: .hasSystemAudio)
@@ -622,6 +635,7 @@ public enum MeetingRecorderState: Equatable, Sendable {
     case idle
     /// `startedAt` is `ProcessInfo.systemUptime` at the start.
     case recording(meetingID: UUID, startedAt: TimeInterval)
+    case paused(meetingID: UUID)
     case stopping
     /// The message is already localized.
     case failed(String)

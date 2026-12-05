@@ -12,8 +12,11 @@ public final class MeetingStore: ObservableObject, MeetingStoring {
     public static let saveDelay: Duration = .milliseconds(500)
 
     @Published public private(set) var meetings: [MeetingRecord] = []
+    @Published public private(set) var sections: [MeetingSection] = []
 
     public let directories: AppDirectories
+    private let sectionStorage: StoreFile<[MeetingSection]>
+    public var sectionLoadWarning: String? { sectionStorage.loadWarning }
 
     /// The language `transcript.md` is written in; the saved interface language unless a
     /// test pins one.
@@ -33,6 +36,8 @@ public final class MeetingStore: ObservableObject, MeetingStoring {
     /// Reads every `meeting.json` under the meetings folder.
     public init(directories: AppDirectories) {
         self.directories = directories
+        sectionStorage = StoreFile(url: directories.meetingSectionsFile)
+        sections = sectionStorage.initialValue ?? []
         let loaded = loadAll()
         for record in loaded {
             knownHighlightIDs[record.id] = Set(record.highlights.map(\.id))
@@ -44,11 +49,70 @@ public final class MeetingStore: ObservableObject, MeetingStoring {
         meetings.first { $0.id == id }
     }
 
-    public func create(title: String) throws -> MeetingRecord {
+    public func createSection(name: String) throws -> MeetingSection? {
+        let name = TranscriptMerger.normalizedText(name)
+        guard !name.isEmpty else { return nil }
+        if let existing = sections.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            return existing
+        }
+        let section = MeetingSection(name: name)
+        let updated = (sections + [section]).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        guard !sectionStorage.savingDisabled else {
+            throw SlovoError(CoreStrings.format("storage.error.savingDisabled", table: .storage,
+                                                sectionStorage.file.url.lastPathComponent))
+        }
+        try sectionStorage.file.save(updated)
+        sections = updated
+        return section
+    }
+
+    public func moveMeeting(_ id: UUID, to sectionID: UUID?) {
+        guard sectionID == nil || sections.contains(where: { $0.id == sectionID }),
+              var record = meeting(id: id), record.sectionID != sectionID else { return }
+        record.sectionID = sectionID
+        update(record)
+    }
+
+    public func trimmedCopy(of id: UUID, from start: TimeInterval, to end: TimeInterval,
+                            title: String) async throws -> MeetingRecord {
+        guard let source = meeting(id: id), source.status != .recording, source.status != .transcribing,
+              start.isFinite, end.isFinite, start >= 0, start < end, end <= source.duration else {
+            throw MeetingTrimError.invalidRange
+        }
+        let range = start..<end
+        let copyID = UUID()
+        let temporary = meetingsFolder.appendingPathComponent(".trim-\(copyID.uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+
+        let input = MeetingTrim.Files(microphone: source.hasAudio ? microphoneAudioURL(for: id) : nil,
+                                      system: source.hasAudio && source.hasSystemAudio ? systemAudioURL(for: id) : nil,
+                                      screen: source.hasScreenRecording ? screenRecordingURL(for: id) : nil)
+        let output = try await MeetingTrim.write(input, to: temporary, range: range)
+        guard let current = meeting(id: id) else { throw MeetingTrimError.noMedia }
+        let highlights = current.highlights.compactMap { original -> MeetingHighlight? in
+            guard range.contains(original.time) else { return nil }
+            var shifted = original
+            shifted.time -= start
+            return shifted
+        }
+        let copy = MeetingRecord(id: copyID, title: title, duration: end - start, status: .recorded,
+                                 hasSystemAudio: output.system != nil, hasAudio: output.microphone != nil || output.system != nil,
+                                 hasScreenRecording: output.screen != nil, highlights: highlights, source: source.source,
+                                 sectionID: current.sectionID)
+
+        try Self.encoder.encode(copy).write(to: temporary.appendingPathComponent(Self.recordFileName), options: .atomic)
+        try FileManager.default.moveItem(at: temporary, to: folder(for: copy.id))
+        knownHighlightIDs[copy.id] = Set(copy.highlights.map(\.id))
+        meetings = Self.sorted(meetings + [copy])
+        return copy
+    }
+
+    public func create(title: String, sectionID: UUID? = nil) throws -> MeetingRecord {
         let now = Date()
         let trimmed = TranscriptMerger.normalizedText(title)
         let record = MeetingRecord(title: trimmed.isEmpty ? MeetingTitles.defaultTitle(for: now) : trimmed,
-                                   createdAt: now, status: .recording)
+                                   createdAt: now, status: .recording, sectionID: sectionID)
         do {
             try FileManager.default.createDirectory(at: folder(for: record.id), withIntermediateDirectories: true)
             try write(record)
