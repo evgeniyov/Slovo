@@ -28,11 +28,16 @@ final class MeetingPlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// Loads a meeting's audio, paused at the start. Loading the meeting already loaded is
     /// a no-op, so seeking mid-playback never restarts the file.
     func load(meeting: MeetingRecord, store: MeetingStore) throws {
-        guard meetingID != meeting.id else { return }
+        try load(id: meeting.id, microphone: store.microphoneAudioURL(for: meeting.id),
+                 system: store.systemAudioURL(for: meeting.id))
+    }
+
+    func load(id: UUID, microphone: URL?, system: URL?) throws {
+        guard meetingID != id else { return }
         stop()
-        let mic = try player(at: store.microphoneAudioURL(for: meeting.id))
-        let system = try player(at: store.systemAudioURL(for: meeting.id))
-        guard let (chosenPrimary, chosenSecondary) = order(mic, system) else {
+        let mic = try microphone.flatMap { try player(at: $0) }
+        let remote = try system.flatMap { try player(at: $0) }
+        guard let (chosenPrimary, chosenSecondary) = order(mic, remote) else {
             throw MeetingPlaybackError.noAudio
         }
         chosenPrimary.enableRate = true
@@ -44,7 +49,7 @@ final class MeetingPlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
         chosenPrimary.delegate = self
         primary = chosenPrimary
         secondary = chosenSecondary
-        meetingID = meeting.id
+        meetingID = id
         duration = chosenPrimary.duration
     }
 

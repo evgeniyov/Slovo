@@ -17,11 +17,11 @@ final class MeetingsVideoEditTests: XCTestCase {
                                              timeline: timeline)
 
         let second = AudioConvertNanosToHostTime(1_000_000_000)
-        for index in 0..<30 {
+        for index in 0..<40 {
             let time = origin + UInt64(index) * second / 10
             if index == 10 { timeline.pause(at: time) }
             if index == 20 { timeline.resume(at: time) }
-            let brightness: UInt8 = index < 10 ? 32 : (index < 20 ? 224 : 96)
+            let brightness: UInt8 = [32, 224, 96, 160][index / 10]
             writer.append(try sample(brightness: brightness, at: time))
             try await Task.sleep(for: .milliseconds(15))
         }
@@ -29,7 +29,7 @@ final class MeetingsVideoEditTests: XCTestCase {
 
         let original = AVURLAsset(url: originalURL)
         let duration = try await original.load(.duration).seconds
-        XCTAssertEqual(duration, 2, accuracy: 0.12)
+        XCTAssertEqual(duration, 3, accuracy: 0.12)
         let originalFrame = try await frame(in: original, at: 1.5)
         XCTAssertEqual(try brightness(of: originalFrame), 96, accuracy: 12)
 
@@ -47,6 +47,15 @@ final class MeetingsVideoEditTests: XCTestCase {
         XCTAssertEqual(trimmedDuration, 0.6, accuracy: 0.12)
         let trimmedFrame = try await frame(in: trimmed, at: 0.3)
         XCTAssertEqual(try brightness(of: trimmedFrame), 96, accuracy: 12)
+
+        let edited = try await store.trimmedCopy(of: meeting.id, removing: [1.7..<2.3, 0.6..<1.2], title: "Three parts")
+        let editedVideo = AVURLAsset(url: store.screenRecordingURL(for: edited.id))
+        let editedDuration = try await editedVideo.load(.duration).seconds
+        XCTAssertEqual(editedDuration, duration - 1.2, accuracy: 0.12)
+        for (time, expected) in [(0.3, 32.0), (0.85, 96.0), (1.4, 160.0)] {
+            let editedFrame = try await frame(in: editedVideo, at: time)
+            XCTAssertEqual(try brightness(of: editedFrame), expected, accuracy: 12)
+        }
         let unchangedDuration = try await AVURLAsset(url: originalURL).load(.duration).seconds
         XCTAssertEqual(unchangedDuration, duration)
     }

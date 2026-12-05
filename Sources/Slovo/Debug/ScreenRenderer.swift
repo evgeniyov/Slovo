@@ -234,8 +234,8 @@ private struct RenderSession {
         }
 
         let cowork = fixtures.cowork
-        render("sheet-meeting-trim", width: 480, height: nil) {
-            MeetingTrimSheet(meeting: cowork)
+        render("sheet-meeting-trim", width: 600, height: nil) {
+            MeetingTrimSheet(meeting: cowork, initialCuts: [600..<1000, 1900..<2200])
         }
         render("sheet-meeting-section", width: 480, height: nil) {
             NewMeetingSectionSheet()

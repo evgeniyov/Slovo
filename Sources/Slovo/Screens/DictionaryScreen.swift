@@ -407,11 +407,13 @@ struct FieldLabel: View {
 struct SheetContainer<Content: View, Footer: View>: View {
     @Environment(\.theme) private var theme
     let title: String
+    let width: CGFloat
     let content: Content
     let footer: Footer
 
-    init(title: String, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+    init(title: String, width: CGFloat = 480, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.title = title
+        self.width = width
         self.content = content()
         self.footer = footer()
     }
@@ -428,7 +430,7 @@ struct SheetContainer<Content: View, Footer: View>: View {
             .padding(.top, 4)
         }
         .padding(24)
-        .frame(width: 480, alignment: .topLeading)
+        .frame(width: width, alignment: .topLeading)
         .background(theme.panelBackground)
     }
 }

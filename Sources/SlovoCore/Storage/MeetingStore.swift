@@ -75,28 +75,32 @@ public final class MeetingStore: ObservableObject, MeetingStoring {
 
     public func trimmedCopy(of id: UUID, from start: TimeInterval, to end: TimeInterval,
                             title: String) async throws -> MeetingRecord {
-        guard let source = meeting(id: id), source.status != .recording, source.status != .transcribing,
-              start.isFinite, end.isFinite, start >= 0, start < end, end <= source.duration else {
+        guard let source = meeting(id: id), start >= 0, start < end, end <= source.duration else {
             throw MeetingTrimError.invalidRange
         }
-        let range = start..<end
+        let cuts = [0..<start, end..<source.duration].filter { !$0.isEmpty }
+        return try await trimmedCopy(of: id, removing: cuts, title: title)
+    }
+
+    public func trimmedCopy(of id: UUID, removing cuts: [Range<TimeInterval>], title: String) async throws -> MeetingRecord {
+        guard let source = meeting(id: id), source.status != .recording, source.status != .transcribing else {
+            throw MeetingTrimError.invalidRange
+        }
+        let plan = try MeetingEditPlan(sourceDuration: source.duration, removing: cuts)
         let copyID = UUID()
         let temporary = meetingsFolder.appendingPathComponent(".trim-\(copyID.uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
 
-        let input = MeetingTrim.Files(microphone: source.hasAudio ? microphoneAudioURL(for: id) : nil,
-                                      system: source.hasAudio && source.hasSystemAudio ? systemAudioURL(for: id) : nil,
-                                      screen: source.hasScreenRecording ? screenRecordingURL(for: id) : nil)
-        let output = try await MeetingTrim.write(input, to: temporary, range: range)
+        let output = try await MeetingTrim.write(trimInputs(for: source), to: temporary, plan: plan)
         guard let current = meeting(id: id) else { throw MeetingTrimError.noMedia }
         let highlights = current.highlights.compactMap { original -> MeetingHighlight? in
-            guard range.contains(original.time) else { return nil }
+            guard let time = plan.outputTime(for: original.time) else { return nil }
             var shifted = original
-            shifted.time -= start
+            shifted.time = time
             return shifted
         }
-        let copy = MeetingRecord(id: copyID, title: title, duration: end - start, status: .recorded,
+        let copy = MeetingRecord(id: copyID, title: title, duration: plan.duration, status: .recorded,
                                  hasSystemAudio: output.system != nil, hasAudio: output.microphone != nil || output.system != nil,
                                  hasScreenRecording: output.screen != nil, highlights: highlights, source: source.source,
                                  sectionID: current.sectionID)
@@ -106,6 +110,22 @@ public final class MeetingStore: ObservableObject, MeetingStoring {
         knownHighlightIDs[copy.id] = Set(copy.highlights.map(\.id))
         meetings = Self.sorted(meetings + [copy])
         return copy
+    }
+
+    public func renderTrimmedAudio(of id: UUID, removing cuts: [Range<TimeInterval>], to folder: URL) async throws
+        -> (microphone: URL?, system: URL?) {
+        guard let source = meeting(id: id), source.hasAudio,
+              source.status != .recording, source.status != .transcribing else { throw MeetingTrimError.noMedia }
+        let plan = try MeetingEditPlan(sourceDuration: source.duration, removing: cuts)
+        let audio = try await MeetingTrim.writeAudio(trimInputs(for: source), to: folder, plan: plan)
+        guard audio.microphone != nil || audio.system != nil else { throw MeetingTrimError.noMedia }
+        return (audio.microphone, audio.system)
+    }
+
+    private func trimInputs(for meeting: MeetingRecord) -> MeetingTrim.Files {
+        MeetingTrim.Files(microphone: meeting.hasAudio ? microphoneAudioURL(for: meeting.id) : nil,
+                          system: meeting.hasAudio && meeting.hasSystemAudio ? systemAudioURL(for: meeting.id) : nil,
+                          screen: meeting.hasScreenRecording ? screenRecordingURL(for: meeting.id) : nil)
     }
 
     public func create(title: String, sectionID: UUID? = nil) throws -> MeetingRecord {

@@ -124,6 +124,56 @@ final class MeetingsStoreTests: XCTestCase {
         XCTAssertEqual(MeetingStore(directories: directories).meeting(id: copy.id), copy)
     }
 
+    func testMultipleCutsJoinAudioAndKeepPreviewIdenticalToSavedCopy() async throws {
+        let store = MeetingStore(directories: directories)
+        var meeting = try store.create(title: "Call")
+        meeting.duration = 6
+        meeting.status = .recorded
+        meeting.hasSystemAudio = true
+        meeting.highlights = [0.5, 1.25, 2.25, 3.5, 4.125].map {
+            MeetingHighlight(time: $0, note: nil, source: .recording, createdAt: Date())
+        }
+        store.update(meeting)
+        try store.flush()
+        let mic = store.microphoneAudioURL(for: meeting.id)
+        let system = store.systemAudioURL(for: meeting.id)
+        for (url, values) in [(mic, [Float(0.125), 0.25, 0.375, 0.5, 0.625, 0.75]),
+                              (system, [Float(-0.125), -0.25, -0.375, -0.5, -0.625])] {
+            let writer = try MeetingTrackWriter(url: url)
+            for value in values {
+                writer.append(Array(repeating: value, count: 16_000))
+            }
+            writer.finish()
+        }
+        let originalMedia = try [Data(contentsOf: mic), Data(contentsOf: system)]
+        // An unsorted list with adjacent and overlapping cuts should still remove exactly two seconds.
+        let cuts: [Range<TimeInterval>] = [3.5..<4, 1..<2, 3..<3.5, 3.25..<3.75]
+        let previewFolder = temporary.appendingPathComponent("preview")
+        try FileManager.default.createDirectory(at: previewFolder, withIntermediateDirectories: false)
+        let preview = try await store.renderTrimmedAudio(of: meeting.id, removing: cuts, to: previewFolder)
+        let copy = try await store.trimmedCopy(of: meeting.id, removing: cuts, title: "Call (edit)")
+
+        XCTAssertEqual(copy.duration, 4)
+        XCTAssertEqual(copy.highlights.map(\.time), [0.5, 1.25, 2.125])
+        let tracks = [
+            (store.microphoneAudioURL(for: copy.id), preview.microphone, [Float(0.125), 0.375, 0.625, 0.75]),
+            (store.systemAudioURL(for: copy.id), preview.system, [Float(-0.125), -0.375, -0.625, 0])
+        ]
+        for (url, previewURL, levels) in tracks {
+            let saved = try MeetingTrackReader(url: url).read(100_000)
+            let heard = try MeetingTrackReader(url: XCTUnwrap(previewURL)).read(100_000)
+            XCTAssertEqual(saved, heard)
+            XCTAssertEqual(saved.count, 64_000)
+            for (index, level) in levels.enumerated() {
+                let chunk = saved.dropFirst(index * 16_000).prefix(16_000)
+                XCTAssertEqual(chunk.count, 16_000)
+                XCTAssertTrue(chunk.allSatisfy { abs($0 - level) < 0.001 })
+            }
+        }
+        XCTAssertEqual(try [Data(contentsOf: mic), Data(contentsOf: system)], originalMedia)
+        XCTAssertThrowsError(try MeetingEditPlan(sourceDuration: 6, removing: [0..<6]))
+    }
+
     func testMeetingsAreNewestFirst() throws {
         let store = MeetingStore(directories: directories)
         var old = try store.create(title: "Old")
