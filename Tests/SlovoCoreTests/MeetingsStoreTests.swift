@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 import XCTest
 @testable import SlovoCore
@@ -415,6 +416,54 @@ final class MeetingsStoreTests: XCTestCase {
         XCTAssertEqual(store.meeting(id: meeting.id)?.highlights.map(\.id), [kept.id, added.id])
         XCTAssertEqual(MeetingStore(directories: directories).meeting(id: meeting.id)?.highlights.map(\.id),
                        [kept.id, added.id])
+    }
+
+    func testMeetingTrimEligibilityAndEditPlanHelpers() throws {
+        var record = MeetingRecord(title: "Call", duration: 10, status: .recorded, hasAudio: true, hasScreenRecording: false)
+        XCTAssertTrue(record.canTrim)
+        XCTAssertTrue(record.canPreviewTrimAudio)
+
+        record.hasAudio = false
+        record.hasScreenRecording = true
+        XCTAssertTrue(record.canTrim)
+        XCTAssertFalse(record.canPreviewTrimAudio)
+
+        record.status = .recording
+        XCTAssertFalse(record.canTrim)
+        record.status = .transcribing
+        XCTAssertFalse(record.canTrim)
+        record.status = .recorded
+        record.duration = 0
+        XCTAssertFalse(record.canTrim)
+
+        let outside = try MeetingEditPlan.cutsOutside(2..<7, in: 10)
+        XCTAssertEqual(outside, [0..<2, 7..<10])
+        let keepPlan = try MeetingEditPlan(sourceDuration: 10, keeping: 2..<7, removing: [4..<5])
+        XCTAssertEqual(keepPlan.removed, [0..<2, 4..<5, 7..<10])
+        XCTAssertEqual(keepPlan.duration, 4)
+
+        let endKept = try MeetingEditPlan(sourceDuration: 10, removing: [1..<3])
+        XCTAssertEqual(endKept.outputTime(for: 10), 8)
+        let endCut = try MeetingEditPlan(sourceDuration: 10, removing: [8..<10])
+        XCTAssertNil(endCut.outputTime(for: 10))
+
+        XCTAssertEqual(MeetingEditPlan.parseTime("01:02.5"), 62.5)
+        XCTAssertEqual(MeetingEditPlan.parseTime("1:02:03,25"), 3723.25)
+        XCTAssertEqual(MeetingEditPlan.parseTime("45"), 45)
+        XCTAssertNil(MeetingEditPlan.parseTime("01:60"))
+        XCTAssertEqual(MeetingEditPlan.formatTime(62.5), "01:02.500")
+        XCTAssertEqual(MeetingEditPlan.formatTime(62), "01:02")
+    }
+
+    func testRecordingTimelineIgnoresRepeatedPauseWithoutResume() {
+        let timeline = MeetingRecordingTimeline(origin: 0)
+        let oneSecond = AudioConvertNanosToHostTime(1_000_000_000)
+        timeline.pause(at: oneSecond)
+        timeline.pause(at: oneSecond * 3)
+        timeline.resume(at: oneSecond * 5)
+        let snapshot = timeline.snapshot()
+        XCTAssertEqual(snapshot.omittedFrames(before: Int64(6 * MeetingAudioFormat.sampleRate)),
+                       Int64(4 * MeetingAudioFormat.sampleRate))
     }
 
     private func writeTone(to url: URL, seconds: Double) throws {

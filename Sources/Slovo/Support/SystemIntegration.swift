@@ -101,7 +101,8 @@ final class AudioPlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            self?.stop()
+            guard let self, self.player === player else { return }
+            self.stop()
         }
     }
 }

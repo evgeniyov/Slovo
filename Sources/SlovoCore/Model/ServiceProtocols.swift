@@ -53,20 +53,34 @@ public protocol GlobalShortcutRegistering: AnyObject {
     func unregister()
 }
 
-/// Puts text into the focused field (`TextInserter`).
+/// Puts text or a recorded audio file into the focused field (`TextInserter`).
 @MainActor
 public protocol TextInserting: AnyObject {
     func captureTarget() -> TextInsertionTarget
     /// Pass nil for an explicit paste into the field focused now.
     func insert(_ text: String, into target: TextInsertionTarget?) async -> InsertionResult
+    /// Pastes a file (such as an `.m4a` voice message) into the focused field.
+    func insertFile(_ url: URL, into target: TextInsertionTarget?) async -> InsertionResult
     /// Copies without pasting, with the transient pasteboard markers.
     func copyToPasteboard(_ text: String)
+    /// Copies a file URL without pasting, with the transient pasteboard markers.
+    func copyFileToPasteboard(_ url: URL)
 }
 
 public extension TextInserting {
     func insert(_ text: String) async -> InsertionResult {
         await insert(text, into: nil)
     }
+
+    func insertFile(_ url: URL) async -> InsertionResult {
+        await insertFile(url, into: nil)
+    }
+
+    func insertFile(_ url: URL, into target: TextInsertionTarget?) async -> InsertionResult {
+        .copied(.pasteFailed)
+    }
+
+    func copyFileToPasteboard(_ url: URL) {}
 }
 
 /// The app that receives dictated text (`FrontmostApp`).

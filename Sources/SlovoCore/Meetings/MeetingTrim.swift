@@ -7,12 +7,26 @@ public enum MeetingTrimError: Error {
     case videoExportFailed
 }
 
+public extension MeetingRecord {
+    /// Whether this meeting has finished recording/transcribing and has media that can be edited.
+    var canTrim: Bool {
+        duration.isFinite && duration > 0 && (hasAudio || hasScreenRecording)
+            && status != .recording && status != .transcribing
+    }
+
+    /// Whether trimmed audio can be rendered for preview.
+    var canPreviewTrimAudio: Bool {
+        canTrim && hasAudio
+    }
+}
+
 public struct MeetingEditPlan: Sendable {
     struct Part: Sendable {
         let source: Range<TimeInterval>
         let outputStart: TimeInterval
     }
 
+    public let sourceDuration: TimeInterval
     public let removed: [Range<TimeInterval>]
     public let duration: TimeInterval
     let parts: [Part]
@@ -42,14 +56,59 @@ public struct MeetingEditPlan: Sendable {
             sourceStart = cut.upperBound
         }
         guard !parts.isEmpty else { throw MeetingTrimError.invalidRange }
+        self.sourceDuration = sourceDuration
         self.removed = removed
         self.duration = outputStart
         self.parts = parts
     }
 
+    /// Cuts everything outside `kept`, combining with any `existing` cuts.
+    public init(sourceDuration: TimeInterval, keeping kept: Range<TimeInterval>,
+                removing existing: [Range<TimeInterval>] = []) throws {
+        let outside = try Self.cutsOutside(kept, in: sourceDuration)
+        try self.init(sourceDuration: sourceDuration, removing: existing + outside)
+    }
+
+    /// The intervals to remove so that only `kept` remains within `0..<sourceDuration`.
+    public static func cutsOutside(_ kept: Range<TimeInterval>, in sourceDuration: TimeInterval) throws -> [Range<TimeInterval>] {
+        guard sourceDuration.isFinite, sourceDuration > 0,
+              kept.lowerBound.isFinite, kept.upperBound.isFinite,
+              kept.lowerBound >= 0, kept.lowerBound < kept.upperBound, kept.upperBound <= sourceDuration else {
+            throw MeetingTrimError.invalidRange
+        }
+        return [0..<kept.lowerBound, kept.upperBound..<sourceDuration].filter { !$0.isEmpty }
+    }
+
+    /// Parses `ss`, `mm:ss`, or `hh:mm:ss` (with optional fractional seconds) into seconds.
+    public static func parseTime(_ text: String) -> TimeInterval? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let parts = trimmed.replacingOccurrences(of: ",", with: ".").split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count), let last = parts.last,
+              let seconds = Double(last), seconds >= 0, seconds.isFinite else { return nil }
+        guard parts.count > 1 else { return seconds }
+        guard seconds < 60, let minutes = Int(parts[parts.count - 2]), minutes >= 0 else { return nil }
+        guard parts.count == 3 else { return Double(minutes) * 60 + seconds }
+        guard minutes < 60, let hours = Int(parts[0]), hours >= 0 else { return nil }
+        return Double(hours) * 3600 + Double(minutes) * 60 + seconds
+    }
+
+    /// Formats seconds as `mm:ss` or `hh:mm:ss`, appending milliseconds when non-zero.
+    public static func formatTime(_ value: TimeInterval) -> String {
+        guard value.isFinite, value >= 0 else { return TranscriptMerger.timestamp(0) }
+        let milliseconds = Int((value * 1000).rounded())
+        let seconds = milliseconds / 1000
+        let fraction = milliseconds % 1000
+        return TranscriptMerger.timestamp(Double(seconds)) + (fraction == 0 ? "" : String(format: ".%03d", fraction))
+    }
+
     func outputTime(for sourceTime: TimeInterval) -> TimeInterval? {
-        guard let part = parts.first(where: { $0.source.contains(sourceTime) }) else { return nil }
-        return part.outputStart + sourceTime - part.source.lowerBound
+        if let part = parts.first(where: { $0.source.contains(sourceTime) }) {
+            return part.outputStart + sourceTime - part.source.lowerBound
+        }
+        if let last = parts.last, last.source.upperBound == sourceDuration, sourceTime == sourceDuration {
+            return duration
+        }
+        return nil
     }
 
     public func sourceTime(forOutputTime time: TimeInterval) -> TimeInterval? {

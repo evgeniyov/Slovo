@@ -166,6 +166,7 @@ enum DictationFakes {
         var result: InsertionResult = .pasted
         var focusedTarget = TextInsertionTarget(processID: 1)
         private(set) var inserted: [String] = []
+        private(set) var insertedFiles: [URL] = []
         private(set) var insertionTargets: [TextInsertionTarget?] = []
 
         func captureTarget() -> TextInsertionTarget { focusedTarget }
@@ -176,7 +177,14 @@ enum DictationFakes {
             return text.isEmpty ? .empty : result
         }
 
+        func insertFile(_ url: URL, into target: TextInsertionTarget?) async -> InsertionResult {
+            insertedFiles.append(url)
+            insertionTargets.append(target)
+            return FileManager.default.fileExists(atPath: url.path) ? result : .empty
+        }
+
         func copyToPasteboard(_ text: String) {}
+        func copyFileToPasteboard(_ url: URL) {}
     }
 
     @MainActor
@@ -1041,5 +1049,116 @@ final class DictationControllerTests: XCTestCase {
         controller.refreshHotkeys()
         XCTAssertTrue(hotkeys.isRunning)
         XCTAssertEqual(hotkeys.startedConfigurations.count, 2)
+    }
+
+    // MARK: - Audio message output
+
+    func testAudioMessageModeSkipsTranscriptionAndPastesM4A() async throws {
+        settings.dictationOutputMode = .audioMessage
+        settings.keepDictationAudio = .days7
+        recorder.nextAudio = DictationFakes.speech(seconds: 1)
+
+        controller.startHandsFree()
+        controller.finish()
+        await controller.waitForProcessing()
+
+        XCTAssertTrue(engines.requested.isEmpty, "Audio message mode must not load or run any speech model")
+        XCTAssertTrue(inserter.inserted.isEmpty)
+        XCTAssertEqual(inserter.insertedFiles.count, 1)
+        let pastedURL = try XCTUnwrap(inserter.insertedFiles.first)
+        XCTAssertEqual(pastedURL.pathExtension, "m4a")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pastedURL.path))
+        XCTAssertEqual(controller.state, .idle)
+
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(entry.outputMode, .audioMessage)
+        XCTAssertEqual(entry.text, "")
+        XCTAssertEqual(entry.wordCount, 0)
+        XCTAssertEqual(history.audioURL(for: entry)?.standardizedFileURL, pastedURL.standardizedFileURL)
+        XCTAssertTrue(controller.hasLastDelivery)
+
+        await controller.pasteLastTranscript()
+        XCTAssertEqual(inserter.insertedFiles.count, 2)
+        XCTAssertEqual(inserter.insertedFiles.last?.standardizedFileURL, pastedURL.standardizedFileURL)
+    }
+
+    func testAudioMessageModeWithKeepAudioNeverLeavesTemporaryM4AForTargetApp() async throws {
+        settings.dictationOutputMode = .audioMessage
+        settings.keepDictationAudio = .never
+        recorder.nextAudio = DictationFakes.speech(seconds: 1)
+
+        controller.startHandsFree()
+        controller.finish()
+        await controller.waitForProcessing()
+
+        let pastedURL = try XCTUnwrap(inserter.insertedFiles.first)
+        defer { try? FileManager.default.removeItem(at: pastedURL) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pastedURL.path))
+        XCTAssertTrue(DictationController.isTemporaryRecording(pastedURL.lastPathComponent))
+        XCTAssertNil(history.entries.first?.audioFileName)
+    }
+
+    func testAudioMessageModeStillTranscribesNotesAndPracticeTargets() async {
+        settings.dictationOutputMode = .audioMessage
+        recorder.nextAudio = DictationFakes.speech(seconds: 1)
+        let note = notes.create(text: "")
+
+        controller.startHandsFree(target: .note(note.id))
+        controller.finish()
+        await controller.waitForProcessing()
+
+        XCTAssertTrue(inserter.insertedFiles.isEmpty)
+        XCTAssertEqual(notes.appended.map(\.noteID), [note.id])
+        XCTAssertEqual(notes.appended.map(\.text), ["привет мир"])
+    }
+
+    func testHistoryEntryDecodesLegacyJSONWithoutOutputMode() throws {
+        let json = """
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "date": 0,
+          "text": "hello",
+          "rawText": "hello",
+          "engineID": "gigaam-v3-rnnt",
+          "languageMode": "mixed",
+          "category": "other",
+          "duration": 1.0,
+          "wordCount": 1,
+          "fixesCount": 0
+        }
+        """
+        let decoded = try JSONDecoder().decode(HistoryEntry.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.outputMode, .text)
+        XCTAssertEqual(decoded.text, "hello")
+    }
+
+    func testToggleAudioMessageRecordsAndPastesClipWithoutChangingTextMode() async throws {
+        settings.dictationOutputMode = .text
+        recorder.nextAudio = DictationFakes.speech(seconds: 1)
+
+        controller.toggleAudioMessage()
+        guard case let .recording(info) = controller.state else {
+            return XCTFail("Expected audio message recording state, got \(controller.state)")
+        }
+        XCTAssertEqual(info.outputMode, .audioMessage)
+        XCTAssertEqual(info.mode, .handsFree)
+
+        controller.toggleAudioMessage()
+        await controller.waitForProcessing()
+
+        XCTAssertTrue(engines.requested.isEmpty)
+        XCTAssertEqual(inserter.insertedFiles.count, 1)
+        XCTAssertEqual(settings.dictationOutputMode, .text)
+        XCTAssertEqual(history.entries.first?.outputMode, .audioMessage)
+    }
+
+    func testGigaAMV4MetadataIsBilingualAndSupportsIncrementalDecode() {
+        XCTAssertFalse(EngineID.gigaamV4.writesOnlyRussian)
+        XCTAssertTrue(EngineID.gigaamV4.supportsIncrementalDecode)
+        XCTAssertTrue(EngineID.russianChoices.contains(.gigaamV4))
+        XCTAssertTrue(EngineID.englishChoices.contains(.gigaamV4))
+        XCTAssertTrue(EngineID.meetingChoices.contains(.gigaamV4))
+        XCTAssertEqual(GigaAMEngine.Variant.transducerV4.files.count, 4)
+        XCTAssertGreaterThan(ModelManager.downloadBytes(for: .gigaamV4), 200_000_000)
     }
 }

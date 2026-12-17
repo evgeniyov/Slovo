@@ -2,11 +2,18 @@ import SlovoCore
 import SwiftUI
 
 struct HomeScreen: View {
+    enum HistoryFilter: Hashable {
+        case all
+        case text
+        case audio
+    }
+
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
     @AppStorage(SettingsKey.dictationKey) private var dictationKeyRaw = DictationKey.fn.rawValue
     @State private var query = ""
+    @State private var filter: HistoryFilter = .all
 
     private var keySymbol: String {
         (DictationKey(rawValue: dictationKeyRaw) ?? .fn).symbol
@@ -15,67 +22,158 @@ struct HomeScreen: View {
     var body: some View {
         let insights = model.insights
         let hasHistory = !model.historyEntries.isEmpty
-        let groups = model.historyGroups(matching: query)
+        let groups = filteredGroups
         PanelScroll {
             HomeStack {
-                HStack(spacing: 10) {
-                    Text(loc.t("home.greeting", model.firstName))
-                    KeycapBadge(symbol: keySymbol, size: 17)
-                    Text(loc.t("home.greetingSuffix"))
+                HStack(alignment: .center, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Text(loc.t("home.greeting", model.firstName))
+                        KeycapBadge(symbol: keySymbol, size: 17)
+                        Text(loc.t("home.greetingSuffix"))
+                    }
+                    .font(theme.pageTitleFont)
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                    Spacer(minLength: 12)
+
+                    ChoiceChips(options: [
+                        (HomeTab.history, loc.t("home.history")),
+                        (HomeTab.insights, loc.t("sidebar.insights"))
+                    ], selection: $model.homeTab)
                 }
-                .font(theme.pageTitleFont)
-                .foregroundStyle(theme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
 
-                if model.isBannerVisible(.home) {
-                    BannerCard(headline: loc.t("home.banner.headline"), message: loc.t("home.banner.message"),
-                               buttonTitle: loc.t("home.banner.button"),
-                               action: { model.selectedScreen = .dictionary },
-                               onDismiss: { model.dismissBanner(.home) })
-                }
-
-                StatsCard(insights: insights)
-
-                if hasHistory {
-                    HStack(alignment: .center) {
-                        Text(loc.t("home.history"))
-                            .font(theme.sectionTitleFont)
-                            .foregroundStyle(theme.textPrimary)
-                        Spacer()
-                        SearchField(placeholder: loc.t("home.search"), text: $query)
-                            .frame(width: 260)
-                    }
-                    if groups.isEmpty {
-                        EmptyStateCard(symbol: "magnifyingglass", title: loc.t("home.search.empty.title"),
-                                       message: loc.t("home.search.empty.message", query))
-                    }
-                    ForEach(groups, id: \.day) { group in
-                        VStack(alignment: .leading, spacing: 8) {
-                            SectionLabel(text: loc.dayTitle(group.day, now: model.now))
-                                .padding(.leading, 4)
-                            VStack(spacing: 0) {
-                                ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
-                                    if index > 0 {
-                                        RowDivider().padding(.horizontal, 16)
-                                    }
-                                    HistoryRow(entry: entry)
-                                }
-                            }
-                            .background(theme.panelBackground, in: RoundedRectangle(cornerRadius: theme.cardCornerRadius))
-                            .clipShape(RoundedRectangle(cornerRadius: theme.cardCornerRadius))
-                            .overlay(RoundedRectangle(cornerRadius: theme.cardCornerRadius)
-                                .strokeBorder(theme.panelBorder, lineWidth: 1))
-                        }
-                    }
+                if model.homeTab == .insights {
+                    InsightsScreen(embedded: true)
                 } else {
-                    EmptyStateCard(symbol: "waveform", title: loc.t("home.empty.title"),
-                                   message: loc.t("home.empty.message", keySymbol))
+                    if model.isBannerVisible(.home) {
+                        BannerCard(headline: loc.t("home.banner.headline"), message: loc.t("home.banner.message"),
+                                   buttonTitle: loc.t("home.banner.button"),
+                                   action: { model.openLanguage(.dictionary) },
+                                   onDismiss: { model.dismissBanner(.home) })
+                    }
+
+                    QuickTryCard(dictation: model.dictation, meetingRecorder: model.meetingRecorder, keySymbol: keySymbol)
+
+                    StatsCard(insights: insights)
+
+                    if hasHistory {
+                        HStack(alignment: .center, spacing: 10) {
+                            ChoiceChips(options: [
+                                (HistoryFilter.all, loc.t("home.filter.all")),
+                                (HistoryFilter.text, loc.t("outputMode.text")),
+                                (HistoryFilter.audio, loc.t("outputMode.audioMessage"))
+                            ], selection: $filter)
+                            Spacer(minLength: 8)
+                            SearchField(placeholder: loc.t("home.search"), text: $query)
+                                .frame(width: 240)
+                        }
+                        if groups.isEmpty {
+                            EmptyStateCard(symbol: "magnifyingglass", title: loc.t("home.search.empty.title"),
+                                           message: loc.t("home.search.empty.message", query))
+                        }
+                        ForEach(groups, id: \.day) { group in
+                            VStack(alignment: .leading, spacing: 8) {
+                                SectionLabel(text: loc.dayTitle(group.day, now: model.now))
+                                    .padding(.leading, 4)
+                                VStack(spacing: 0) {
+                                    ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
+                                        if index > 0 {
+                                            RowDivider().padding(.horizontal, 16)
+                                        }
+                                        HistoryRow(entry: entry)
+                                    }
+                                }
+                                .background(theme.panelBackground, in: RoundedRectangle(cornerRadius: theme.cardCornerRadius))
+                                .clipShape(RoundedRectangle(cornerRadius: theme.cardCornerRadius))
+                                .overlay(RoundedRectangle(cornerRadius: theme.cardCornerRadius)
+                                    .strokeBorder(theme.panelBorder, lineWidth: 1))
+                            }
+                        }
+                    } else {
+                        EmptyStateCard(symbol: "waveform", title: loc.t("home.empty.title"),
+                                       message: loc.t("home.empty.message", keySymbol))
+                    }
                 }
             }
             .padding(.horizontal, 32)
-            .padding(.vertical, 28)
+            .padding(.vertical, 24)
         }
+    }
+
+    private var filteredGroups: [HistoryDayGroup] {
+        let entries = model.historyEntries.filter { entry in
+            switch filter {
+            case .all:
+                return true
+            case .text:
+                return entry.outputMode != .audioMessage || !entry.text.isEmpty
+            case .audio:
+                return entry.outputMode == .audioMessage
+            }
+        }
+        return HistoryStore.groupedByDay(entries.filter { matchesSearch(query, $0.text, $0.appName ?? "") })
+    }
+}
+
+/// Interactive quick-try strip so newly installed users immediately see how text dictation
+/// and .m4a audio messages work and can test both in one click.
+private struct QuickTryCard: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var loc: Localizer
+    @Environment(\.theme) private var theme
+    @ObservedObject var dictation: DictationController
+    @ObservedObject var meetingRecorder: MeetingRecorder
+    let keySymbol: String
+
+    private var activeRecordingMode: DictationOutputMode? {
+        if case let .recording(info) = dictation.state {
+            return info.outputMode
+        }
+        return nil
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(loc.t("home.try.title"))
+                    .font(theme.headlineFont)
+                    .foregroundStyle(theme.textPrimary)
+                Text(loc.t("home.try.subtitle", keySymbol, model.settings.audioMessageShortcut.symbols))
+                    .font(theme.captionFont)
+                    .foregroundStyle(theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 10)
+            HStack(spacing: 8) {
+                Button {
+                    if activeRecordingMode == .text {
+                        dictation.finish()
+                    } else {
+                        dictation.startHandsFree(outputMode: .text)
+                    }
+                } label: {
+                    Label(activeRecordingMode == .text ? loc.t("topbar.stop") : loc.t("home.try.text"),
+                          systemImage: activeRecordingMode == .text ? "stop.fill" : "waveform")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(meetingRecorder.isMeetingRecording || (activeRecordingMode != nil && activeRecordingMode != .text))
+
+                Button {
+                    dictation.toggleAudioMessage()
+                } label: {
+                    Label(activeRecordingMode == .audioMessage ? loc.t("topbar.stop") : loc.t("home.try.audio"),
+                          systemImage: activeRecordingMode == .audioMessage ? "stop.fill" : "mic.fill")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(meetingRecorder.isMeetingRecording || (activeRecordingMode != nil && activeRecordingMode != .audioMessage))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .background(theme.insetBackground, in: RoundedRectangle(cornerRadius: theme.cardCornerRadius))
+        .overlay(RoundedRectangle(cornerRadius: theme.cardCornerRadius).strokeBorder(theme.panelBorder, lineWidth: 1))
     }
 }
 
@@ -85,10 +183,10 @@ private struct HomeStack<Content: View>: View {
 
     var body: some View {
         if isSnapshot {
-            VStack(alignment: .leading, spacing: 22, content: content)
+            VStack(alignment: .leading, spacing: 18, content: content)
         } else {
             // Build the day groups as they approach the scroll viewport.
-            LazyVStack(alignment: .leading, spacing: 22, content: content)
+            LazyVStack(alignment: .leading, spacing: 18, content: content)
         }
     }
 }
@@ -109,14 +207,14 @@ private struct StatsCard: View {
             StatColumn(title: loc.t("home.stats.streak"), value: loc.number(insights.currentStreak),
                        caption: loc.t("home.stats.longest", loc.plural("plural.days", insights.longestStreak)))
         }
-        .padding(.vertical, 18)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity)
         .background(theme.panelBackground, in: RoundedRectangle(cornerRadius: theme.cardCornerRadius))
         .overlay(RoundedRectangle(cornerRadius: theme.cardCornerRadius).strokeBorder(theme.panelBorder, lineWidth: 1))
     }
 
     private var divider: some View {
-        Rectangle().fill(theme.divider).frame(width: 1, height: 70)
+        Rectangle().fill(theme.divider).frame(width: 1, height: 64)
     }
 }
 
@@ -166,12 +264,16 @@ private struct HistoryRow: View {
                 .frame(width: 58, alignment: .leading)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 6) {
-                Text(entry.text)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(theme.textPrimary)
-                    .lineSpacing(2.5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                if isAudioMessage {
+                    audioMessagePill
+                } else {
+                    Text(entry.text)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineSpacing(2.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
                 metaLine
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,10 +296,10 @@ private struct HistoryRow: View {
                 }
             }
             Button(loc.t("home.action.copy")) {
-                model.copyToPasteboard(entry.text)
+                copyEntry()
             }
             if entry.audioFileName != nil, !model.rerunningEntryIDs.contains(entry.id) {
-                ForEach(model.readyEngines(excluding: entry.engineID), id: \.self) { engine in
+                ForEach(model.readyEngines(excluding: isAudioMessage ? nil : entry.engineID), id: \.self) { engine in
                     Button(loc.t("home.action.rerunWith", engine.displayName)) {
                         model.rerun(entry, with: engine)
                     }
@@ -209,6 +311,62 @@ private struct HistoryRow: View {
         }
     }
 
+    private var audioMessagePill: some View {
+        let isPlaying = model.playingEntryID == entry.id
+        return HStack(spacing: 10) {
+            if entry.audioFileName != nil {
+                Button {
+                    model.togglePlayback(entry)
+                } label: {
+                    Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.primaryButtonText)
+                        .frame(width: 24, height: 24)
+                        .background(theme.accent, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            Image(systemName: "waveform")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(theme.accentText)
+            Text(loc.t("outputMode.audioMessage"))
+                .font(theme.bodyMediumFont)
+                .foregroundStyle(theme.textPrimary)
+            Text("·")
+                .foregroundStyle(theme.textSecondary)
+            Text(clockText(entry.duration))
+                .font(theme.monoCaptionFont)
+                .foregroundStyle(theme.textSecondary)
+            Text(".m4a")
+                .font(theme.monoCaptionFont)
+                .foregroundStyle(theme.accentText)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(theme.accentSoft, in: Capsule())
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(theme.insetBackground, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.panelBorder, lineWidth: 1))
+    }
+
+    private var isAudioMessage: Bool {
+        entry.outputMode == .audioMessage && entry.text.isEmpty
+    }
+
+    private func copyEntry() {
+        if isAudioMessage {
+            guard model.copyAudioToPasteboard(entry) else { return }
+        } else {
+            model.copyToPasteboard(entry.text)
+        }
+        justCopied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            justCopied = false
+        }
+    }
+
     private var metaLine: some View {
         HStack(spacing: 6) {
             if let appName = entry.appName {
@@ -216,7 +374,7 @@ private struct HistoryRow: View {
                 Text(appName)
                 separator
             }
-            Text(entry.engineID.displayName)
+            Text(isAudioMessage ? loc.t("outputMode.audioMessage") : entry.engineID.displayName)
             separator
             Text(clockText(entry.duration))
             if entry.fixesCount > 0 {
@@ -250,13 +408,9 @@ private struct HistoryRow: View {
             }
             IconButton(symbol: justCopied ? "checkmark" : "doc.on.doc",
                        help: loc.t("home.action.copy"), tint: justCopied ? theme.success : nil) {
-                model.copyToPasteboard(entry.text)
-                justCopied = true
-                Task {
-                    try? await Task.sleep(for: .seconds(1.2))
-                    justCopied = false
-                }
+                copyEntry()
             }
+            .disabled(isAudioMessage && entry.audioFileName == nil)
             MenuButton(entries: rerunEntries) {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 12, weight: .medium))
@@ -275,7 +429,7 @@ private struct HistoryRow: View {
     private func rerunEntries() -> [MenuEntry] {
         var entries: [MenuEntry] = [.header(loc.t("home.rerun.header"))]
         for engine in EngineID.transcriptionEngines {
-            if engine == entry.engineID {
+            if !isAudioMessage && engine == entry.engineID {
                 entries.append(.action(engine.displayName, isChecked: true, isEnabled: false) {})
             } else if model.modelStatus(engine).isUsable {
                 entries.append(.action(engine.displayName) { model.rerun(entry, with: engine) })

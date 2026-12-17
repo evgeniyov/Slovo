@@ -143,8 +143,7 @@ struct MeetingDetail: View {
                     Label(loc.t("meetings.action.export"), systemImage: "square.and.arrow.up")
                 }
                 .disabled(meeting.segments.isEmpty)
-                if meeting.duration > 0, meeting.hasAudio || meeting.hasScreenRecording,
-                   meeting.status != .recording, meeting.status != .transcribing {
+                if meeting.canTrim {
                     Button {
                         isTrimming = true
                     } label: {

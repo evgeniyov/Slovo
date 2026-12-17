@@ -2,6 +2,8 @@ import SlovoCore
 import SwiftUI
 
 struct StyleScreen: View {
+    var embedded = false
+
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
@@ -9,7 +11,13 @@ struct StyleScreen: View {
     var body: some View {
         PanelScroll {
             VStack(alignment: .leading, spacing: 18) {
-                PageHeader(loc.t("sidebar.style"), subtitle: loc.t("style.subtitle"))
+                if embedded {
+                    Text(loc.t("style.subtitle"))
+                        .font(theme.pageSubtitleFont)
+                        .foregroundStyle(theme.textSecondary)
+                } else {
+                    PageHeader(loc.t("sidebar.style"), subtitle: loc.t("style.subtitle"))
+                }
 
                 ChoiceChips(options: AppCategory.allCases.map { (StyleTab.category($0), loc.t($0.titleKey)) }
                                 + [(StyleTab.cleanup, loc.t("style.tab.cleanup"))],

@@ -43,6 +43,7 @@ struct ScreenFixtures {
         content.transcriptionProgress = [transcribingMeetingID: TranscriptionProgress(
             completedSegments: 12, totalSegments: 31, phase: .transcribing, overallFraction: 0.2 + 0.8 * 12 / 31)]
         content.modelStatuses = [
+            .gigaamV4: .ready(diskBytes: 247_400_000),
             .gigaamRNNT: .ready(diskBytes: 232_800_000),
             .gigaamCTC: .downloading(progress: 0.42),
             .parakeet: .ready(diskBytes: 483_400_000),
@@ -100,19 +101,19 @@ struct ScreenFixtures {
         let slack = ("com.tinyspeck.slackmacgap", "Slack")
         let telegram = ("ru.keepcoder.Telegram", "Telegram")
         let mail = ("com.apple.mail", "Mail")
-        let xcode = ("com.apple.dt.Xcode", "Xcode")
         let notes = ("com.apple.Notes", "Notes")
         let safari = ("com.apple.Safari", "Safari")
         return [
-            entry(0, date(daysAgo: 0, 14, 32),
+            HistoryEntry(id: historyIDs[0], date: date(daysAgo: 0, 15, 18), text: "", rawText: "",
+                         engineID: .gigaamV4, languageMode: .mixed, appBundleID: telegram.0, appName: telegram.1,
+                         category: .personal, duration: 8.4, wordCount: 0, fixesCount: 0,
+                         audioFileName: "2026-04-12/voice.m4a", outputMode: .audioMessage),
+            entry(1, date(daysAgo: 0, 14, 32),
                   "Can we move the planetarium demo to eleven? I need to test the star map on the lobby screen.",
-                  app: slack, category: .work, engine: .parakeet, mode: .english, duration: 9.4, fixes: 2, audio: true),
-            entry(1, date(daysAgo: 0, 13, 5),
+                  app: slack, category: .work, engine: .gigaamV4, mode: .mixed, duration: 9.4, fixes: 2, audio: true),
+            entry(2, date(daysAgo: 0, 13, 5),
                   "Привет! Созвонимся вечером? Нужно выбрать фотографии для выставки",
-                  app: telegram, category: .personal, engine: .gigaamRNNT, mode: .mixed, duration: 6.8, fixes: 0, audio: true),
-            entry(2, date(daysAgo: 0, 11, 48),
-                  "Добавить таймер для слайдов и проверить, как каталог выглядит на планшете.",
-                  app: xcode, category: .other, engine: .gigaamRNNT, mode: .mixed, duration: 7.2, fixes: 2, audio: false),
+                  app: telegram, category: .personal, engine: .gigaamV4, mode: .mixed, duration: 6.8, fixes: 0, audio: true),
             entry(3, date(daysAgo: 0, 10, 20),
                   "Hi Morgan, thanks for sending the floor plan. I marked two spots for the telescope display. Let's walk through the layout tomorrow.",
                   app: mail, category: .email, engine: .parakeet, mode: .english, duration: 14.1, fixes: 0, audio: true),

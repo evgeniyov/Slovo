@@ -19,6 +19,8 @@ public struct LiveModelDownloader: ModelDownloading {
 
     public func download(_ id: EngineID, modelsRoot: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         switch id {
+        case .gigaamV4:
+            try await downloadGigaAM(.transducerV4, id: id, modelsRoot: modelsRoot, progress: progress)
         case .gigaamRNNT:
             try await downloadGigaAM(.transducer, id: id, modelsRoot: modelsRoot, progress: progress)
         case .gigaamCTC:

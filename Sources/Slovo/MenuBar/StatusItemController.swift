@@ -73,8 +73,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             if model.meetingRecorder.isPaused {
                 status = loc.t("meetings.recording.paused")
             } else {
+                let hintKey = model.settings.dictationOutputMode == .audioMessage ? "flowbar.hint.audioMessage" : "flowbar.hint"
                 status = isMeetingRecording ? loc.t("flowbar.meetingInProgress")
-                                            : loc.t("flowbar.hint", model.settings.dictationKey.symbol)
+                                            : loc.t(hintKey, model.settings.dictationKey.symbol)
             }
         }
         let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
@@ -93,11 +94,19 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             let start = item(loc.t("menu.startHandsFree")) { dictation.startHandsFree() }
             start.isEnabled = !isMeetingRecording
             menu.addItem(start)
+            let recordAudio = item(loc.t("menu.recordAudioMessage")) { dictation.toggleAudioMessage() }
+            recordAudio.isEnabled = !isMeetingRecording
+            let audioShortcut = model.settings.audioMessageShortcut
+            if audioShortcut.keyCode == 0, model.wiring.isAudioMessageRegistered {
+                recordAudio.keyEquivalent = "a"
+                recordAudio.keyEquivalentModifierMask = modifierFlags(audioShortcut.modifiers)
+            }
+            menu.addItem(recordAudio)
         }
         let paste = item(loc.t("menu.pasteLast")) {
             Task { await dictation.pasteLastTranscript() }
         }
-        paste.isEnabled = dictation.lastTranscript != nil
+        paste.isEnabled = dictation.hasLastDelivery
         let shortcut = model.settings.pasteLastShortcut
         // Show the shortcut only while macOS actually delivers it to Slovo.
         if shortcut.keyCode == 9, model.wiring.isPasteLastRegistered {
@@ -105,6 +114,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             paste.keyEquivalentModifierMask = modifierFlags(shortcut.modifiers)
         }
         menu.addItem(paste)
+        let audioMode = item(loc.t("menu.audioMessageMode")) { [model] in
+            let next: DictationOutputMode = model.settings.dictationOutputMode == .audioMessage ? .text : .audioMessage
+            model.settings.dictationOutputMode = next
+        }
+        audioMode.state = model.settings.dictationOutputMode == .audioMessage ? .on : .off
+        menu.addItem(audioMode)
         menu.addItem(.separator())
 
         if isMeetingRecording {

@@ -75,15 +75,13 @@ public final class MeetingStore: ObservableObject, MeetingStoring {
 
     public func trimmedCopy(of id: UUID, from start: TimeInterval, to end: TimeInterval,
                             title: String) async throws -> MeetingRecord {
-        guard let source = meeting(id: id), start >= 0, start < end, end <= source.duration else {
-            throw MeetingTrimError.invalidRange
-        }
-        let cuts = [0..<start, end..<source.duration].filter { !$0.isEmpty }
+        guard let source = meeting(id: id) else { throw MeetingTrimError.invalidRange }
+        let cuts = try MeetingEditPlan.cutsOutside(start..<end, in: source.duration)
         return try await trimmedCopy(of: id, removing: cuts, title: title)
     }
 
     public func trimmedCopy(of id: UUID, removing cuts: [Range<TimeInterval>], title: String) async throws -> MeetingRecord {
-        guard let source = meeting(id: id), source.status != .recording, source.status != .transcribing else {
+        guard let source = meeting(id: id), source.canTrim else {
             throw MeetingTrimError.invalidRange
         }
         let plan = try MeetingEditPlan(sourceDuration: source.duration, removing: cuts)
@@ -114,8 +112,7 @@ public final class MeetingStore: ObservableObject, MeetingStoring {
 
     public func renderTrimmedAudio(of id: UUID, removing cuts: [Range<TimeInterval>], to folder: URL) async throws
         -> (microphone: URL?, system: URL?) {
-        guard let source = meeting(id: id), source.hasAudio,
-              source.status != .recording, source.status != .transcribing else { throw MeetingTrimError.noMedia }
+        guard let source = meeting(id: id), source.canPreviewTrimAudio else { throw MeetingTrimError.noMedia }
         let plan = try MeetingEditPlan(sourceDuration: source.duration, removing: cuts)
         let audio = try await MeetingTrim.writeAudio(trimInputs(for: source), to: folder, plan: plan)
         guard audio.microphone != nil || audio.system != nil else { throw MeetingTrimError.noMedia }

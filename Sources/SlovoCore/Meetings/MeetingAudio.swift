@@ -463,7 +463,7 @@ final class MeetingTrackWriter: @unchecked Sendable {
         let capped = min(max(0, seconds), Self.maximumSleepPad)
         guard capped > 0 else { return }
         queue.async {
-            self.pad(seconds: capped)
+            _ = self.pad(seconds: capped)
         }
     }
 

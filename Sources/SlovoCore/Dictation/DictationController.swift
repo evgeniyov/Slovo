@@ -83,6 +83,12 @@ public final class DictationController: ObservableObject {
         guard let text = dependencies.history.entries.first?.text, !text.isEmpty else { return nil }
         return text
     }
+    /// True when the newest history entry can be pasted again (text or kept audio message).
+    public var hasLastDelivery: Bool {
+        guard let latest = dependencies.history.entries.first else { return false }
+        if !latest.text.isEmpty { return true }
+        return latest.outputMode == .audioMessage && dependencies.history.audioURL(for: latest) != nil
+    }
     /// The result of a dictation whose target was `.practice`.
     @Published public private(set) var practiceResult: String?
 
@@ -201,11 +207,18 @@ public final class DictationController: ObservableObject {
         return removed
     }
 
-    /// `Slovo-<uuid>.wav` exactly; meeting work folders share the prefix but not the shape.
+    /// `Slovo-<uuid>.wav` or temporary `.m4a` audio messages; meeting work folders share the prefix but not the shape.
     nonisolated static func isTemporaryRecording(_ name: String) -> Bool {
-        guard name.hasPrefix(temporaryRecordingPrefix), name.hasSuffix(".wav") else { return false }
-        let middle = name.dropFirst(temporaryRecordingPrefix.count).dropLast(".wav".count)
-        return UUID(uuidString: String(middle)) != nil
+        guard name.hasPrefix(temporaryRecordingPrefix) else { return false }
+        if name.hasSuffix(".wav") {
+            let middle = name.dropFirst(temporaryRecordingPrefix.count).dropLast(".wav".count)
+            return UUID(uuidString: String(middle)) != nil
+        }
+        if name.hasSuffix(".m4a") {
+            let middle = name.dropFirst(temporaryRecordingPrefix.count).dropLast(".m4a".count)
+            return UUID(uuidString: String(middle)) != nil || middle.hasPrefix("Voice-")
+        }
+        return false
     }
 
     public func stop() {
@@ -271,8 +284,17 @@ public final class DictationController: ObservableObject {
     }
 
     /// Starts a hands-free recording from the Flow bar, Scratchpad or onboarding.
-    public func startHandsFree(target: DictationTarget = .frontmostApp) {
-        beginRecording(mode: .handsFree, target: target, fromTrigger: false)
+    public func startHandsFree(target: DictationTarget = .frontmostApp, outputMode: DictationOutputMode? = nil) {
+        beginRecording(mode: .handsFree, target: target, outputMode: outputMode, fromTrigger: false)
+    }
+
+    /// Starts a hands-free audio message recording, or finishes the active recording.
+    public func toggleAudioMessage() {
+        if state.isRecording || unconfirmedRecording != nil {
+            finishRecording(fromTrigger: false)
+        } else {
+            beginRecording(mode: .handsFree, target: .frontmostApp, outputMode: .audioMessage, fromTrigger: false)
+        }
     }
 
     /// Stops the current recording and transcribes it.
@@ -286,10 +308,17 @@ public final class DictationController: ObservableObject {
         cancelDictation(fromTrigger: false)
     }
 
-    /// Inserts `lastTranscript` again.
+    /// Inserts the newest remaining dictation again (text, or its audio clip for an audio message).
     public func pasteLastTranscript() async {
-        guard let text = lastTranscript, !text.isEmpty else { return }
-        let result = await dependencies.inserter.insert(text)
+        let result: InsertionResult
+        if let text = lastTranscript, !text.isEmpty {
+            result = await dependencies.inserter.insert(text)
+        } else if let latest = dependencies.history.entries.first, latest.outputMode == .audioMessage,
+                  let audioURL = dependencies.history.audioURL(for: latest) {
+            result = await dependencies.inserter.insertFile(audioURL)
+        } else {
+            return
+        }
         guard case let .copied(reason) = result else { return }
         switch state {
         case .idle, .message:
@@ -310,8 +339,9 @@ public final class DictationController: ObservableObject {
         // Retention or a user removing the original audio can run while the model loads.
         // Snapshot before the first suspension, and keep that file until both recognizers
         // have finished, without changing the user's retention policy or history metadata.
+        let fileExtension = audioURL.pathExtension.isEmpty ? "wav" : audioURL.pathExtension
         let snapshotURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(Self.temporaryRecordingPrefix)\(UUID().uuidString).wav")
+            .appendingPathComponent("\(Self.temporaryRecordingPrefix)\(UUID().uuidString).\(fileExtension)")
         defer { try? FileManager.default.removeItem(at: snapshotURL) }
         try FileManager.default.copyItem(at: audioURL, to: snapshotURL)
         // Copying preserves the old timestamp; crash cleanup must see an active snapshot
@@ -339,6 +369,7 @@ public final class DictationController: ObservableObject {
         updated.engineID = engineID
         updated.wordCount = HistoryEntry.countWords(in: text)
         updated.fixesCount = result.fixesCount
+        updated.outputMode = .text
         dependencies.history.update(updated)
     }
 
@@ -352,7 +383,8 @@ public final class DictationController: ObservableObject {
 
     // MARK: - Recording
 
-    private func beginRecording(mode: DictationMode, target: DictationTarget, fromTrigger: Bool) {
+    private func beginRecording(mode: DictationMode, target: DictationTarget,
+                                outputMode: DictationOutputMode? = nil, fromTrigger: Bool) {
         if var info = unconfirmedRecording {
             if fromTrigger {
                 dependencies.hotkeys.syncRecording(mode: info.mode)
@@ -412,7 +444,11 @@ public final class DictationController: ObservableObject {
         recordingInsertionTarget = target == .frontmostApp ? dependencies.inserter.captureTarget() : nil
         level = 0
         handsFreeRemaining = nil
-        let info = RecordingInfo(mode: mode, startedAt: dependencies.uptime.uptime(), target: target)
+        let resolvedOutput: DictationOutputMode = target == .frontmostApp
+            ? (outputMode ?? dependencies.settings.dictationOutputMode)
+            : .text
+        let info = RecordingInfo(mode: mode, startedAt: dependencies.uptime.uptime(), target: target,
+                                 outputMode: resolvedOutput)
         if waitsForHold {
             unconfirmedRecording = info
             scheduleHoldCheck(after: holdCheckDelay ?? dependencies.settings.hotkeyConfiguration.minimumHold)
@@ -437,14 +473,16 @@ public final class DictationController: ObservableObject {
         state = .recording(info)
         dependencies.sounds?.play(.start)
         startLimitTimer()
-        startGigaAMRecording()
-        warmEnglishHelper()
+        if info.outputMode == .text {
+            startGigaAMRecording()
+            warmEnglishHelper()
+        }
     }
 
     private func startGigaAMRecording() {
         let languageMode = dependencies.settings.languageMode
         let engineID = dependencies.engines.engineID(for: .dictation(languageMode))
-        guard engineID.writesOnlyRussian,
+        guard engineID.supportsIncrementalDecode,
               let buffer = (dependencies.recorder as? IncrementalAudioRecording)?.captureBuffer else { return }
         let session = GigaAMRecordingSession(capture: buffer) { [weak self] in
             try await self?.engine(engineID, languageMode: languageMode) as? GigaAMChunkDecoding
@@ -652,6 +690,18 @@ public final class DictationController: ObservableObject {
         if !microphoneWorked {
             log.notice("Transcribing what was captured before the microphone stopped")
         }
+        if recording.info.outputMode == .audioMessage {
+            recording.gigaam?.cancel()
+            state = .processing(isLoadingModel: false)
+            processingNumber += 1
+            let number = processingNumber
+            startProcessingWatchdog(number, limit: transcriptionTimeLimit)
+            processingTask = Task { [weak self] in
+                await self?.deliverAudioMessage(recording, number: number)
+                self?.stopProcessingWatchdog(number)
+            }
+            return
+        }
         let languageMode = dependencies.settings.languageMode
         let engineID = dependencies.engines.engineID(for: .dictation(languageMode))
         let isLoadingModel = dependencies.engines.loadState(of: engineID) != .ready
@@ -816,22 +866,7 @@ public final class DictationController: ObservableObject {
         switch target {
         case .frontmostApp:
             let insertion = await dependencies.inserter.insert(text, into: recording.insertionTarget)
-            // Cancelling while the paste runs cannot take the text back, so history still records it.
-            let isStillCurrent = isCurrent(number)
-            switch insertion {
-            case .pasted:
-                if isStillCurrent {
-                    if recording.hasCaptureGap { showPartialRecording() } else { state = .idle }
-                }
-            case let .copied(reason):
-                log.info("Copied instead of pasting: \(reason.rawValue, privacy: .public)")
-                if isStillCurrent {
-                    if recording.hasCaptureGap { showPartialRecording(copied: true) } else { showMessage(.copied(reason)) }
-                }
-            case .empty:
-                if isStillCurrent {
-                    if recording.hasCaptureGap { showPartialRecording() } else { showMessage(.nothingHeard) }
-                }
+            guard applyInsertionResult(insertion, number: number, hasCaptureGap: recording.hasCaptureGap) else {
                 return
             }
         case let .note(noteID):
@@ -849,6 +884,77 @@ public final class DictationController: ObservableObject {
             appBundleID: recording.app?.bundleID, appName: recording.app?.name, category: category,
             duration: recording.audio.duration, wordCount: HistoryEntry.countWords(in: text),
             fixesCount: result.fixesCount, audioFileName: audioFileName))
+    }
+
+    private func deliverAudioMessage(_ recording: FinishedRecording, number: Int) async {
+        let entryID = UUID()
+        let date = Date()
+        let keepsAudio = dependencies.settings.keepDictationAudio != .never
+        let relativePath = AudioMessageFile.relativePath(for: entryID, date: date)
+        let fileURL: URL
+        if keepsAudio {
+            fileURL = dependencies.directories.recordingURL(relativePath: relativePath)
+        } else {
+            // Kept on disk so the target app (or a manual Cmd+V after clipboard fallback)
+            // can read the attachment; cleaned up after an hour by `removeLeftoverRecordings`.
+            fileURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(Self.temporaryRecordingPrefix)\(AudioMessageFile.fileName(for: entryID, date: date))")
+        }
+
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try AudioMessageFile.write(recording.audio, to: fileURL)
+            }.value
+        } catch {
+            guard isCurrent(number) else { return }
+            log.error("Could not write the audio message: \(error.localizedDescription, privacy: .public)")
+            showMessage(.failure(.recordingFailed(error.localizedDescription)))
+            return
+        }
+        guard isCurrent(number) else {
+            try? FileManager.default.removeItem(at: fileURL)
+            return
+        }
+        stopProcessingWatchdog(number)
+
+        let insertion = await dependencies.inserter.insertFile(fileURL, into: recording.insertionTarget)
+        guard applyInsertionResult(insertion, number: number, hasCaptureGap: recording.hasCaptureGap) else {
+            if !keepsAudio { try? FileManager.default.removeItem(at: fileURL) }
+            return
+        }
+
+        let languageMode = dependencies.settings.languageMode
+        let engineID = dependencies.engines.engineID(for: .dictation(languageMode))
+        let category = recording.app.map { dependencies.categories.category(for: $0) } ?? .other
+        dependencies.history.add(HistoryEntry(
+            id: entryID, date: date, text: "", rawText: "", engineID: engineID, languageMode: languageMode,
+            appBundleID: recording.app?.bundleID, appName: recording.app?.name, category: category,
+            duration: recording.audio.duration, wordCount: 0, fixesCount: 0,
+            audioFileName: keepsAudio ? relativePath : nil, outputMode: .audioMessage))
+    }
+
+    /// Updates UI state from a frontmost-app insertion; returns false when nothing was inserted.
+    private func applyInsertionResult(_ insertion: InsertionResult, number: Int, hasCaptureGap: Bool) -> Bool {
+        // Cancelling while the paste runs cannot take the item back, so history still records it.
+        let isStillCurrent = isCurrent(number)
+        switch insertion {
+        case .pasted:
+            if isStillCurrent {
+                if hasCaptureGap { showPartialRecording() } else { state = .idle }
+            }
+            return true
+        case let .copied(reason):
+            log.info("Copied instead of pasting: \(reason.rawValue, privacy: .public)")
+            if isStillCurrent {
+                if hasCaptureGap { showPartialRecording(copied: true) } else { showMessage(.copied(reason)) }
+            }
+            return true
+        case .empty:
+            if isStillCurrent {
+                if hasCaptureGap { showPartialRecording() } else { showMessage(.nothingHeard) }
+            }
+            return false
+        }
     }
 
     /// Moves a transcribed recording to `Recordings/<day>/<id>.wav` and returns that

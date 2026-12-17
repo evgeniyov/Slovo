@@ -116,6 +116,7 @@ public final class ModelManager: ObservableObject, ModelManaging {
         switch id {
         // Sizes of the extracted sherpa-onnx release folders; the bzip2 archives are only
         // a little smaller because int8 weights compress poorly.
+        case .gigaamV4: return 247_400_000
         case .gigaamRNNT: return 232_300_000
         case .gigaamCTC: return 225_300_000
         // The int8 Core ML files and vocabulary FluidAudio fetches for Parakeet TDT 0.6B v3.
@@ -210,6 +211,8 @@ public final class ModelManager: ObservableObject, ModelManaging {
             return .unknown
         }
         switch id {
+        case .gigaamV4:
+            return gigaAMStatus(of: id, folder: folder, files: GigaAMEngine.Variant.transducerV4.files)
         case .gigaamRNNT:
             return gigaAMStatus(of: id, folder: folder, files: GigaAMEngine.Variant.transducer.files)
         case .gigaamCTC:

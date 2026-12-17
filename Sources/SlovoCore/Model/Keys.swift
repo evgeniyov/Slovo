@@ -68,6 +68,16 @@ public struct HotkeyShortcut: Codable, Hashable, Sendable {
 
     public static let pasteLastDefault = HotkeyShortcut(keyCode: 9, modifiers: [.control, .command])
 
+    /// Control+Command+A (kVK_ANSI_A is 0): start or finish a one-off audio message recording.
+    public static let audioMessageDefault = HotkeyShortcut(keyCode: 0, modifiers: [.control, .command])
+
+    /// The audio-message shortcuts Settings offers: ⌃⌘A, ⌃⌥A, ⌃⇧A.
+    public static let audioMessageChoices: [HotkeyShortcut] = [
+        audioMessageDefault,
+        HotkeyShortcut(keyCode: 0, modifiers: [.control, .option]),
+        HotkeyShortcut(keyCode: 0, modifiers: [.control, .shift])
+    ]
+
     /// Control+Command+M (kVK_ANSI_M is 46): mark an important moment while a meeting records.
     public static let markMomentDefault = HotkeyShortcut(keyCode: 46, modifiers: [.control, .command])
 

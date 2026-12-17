@@ -90,6 +90,9 @@ private struct RenderSession {
         model.snapshot = snapshot
         model.selectedMeetingID = nil
         model.selectedNoteID = nil
+        model.homeTab = .history
+        model.languageTab = .dictionary
+        model.settingsSection = .recognition
         model.styleTab = .category(.personal)
         model.settings.dictationKey = .rightOption
         // Views bind these through @AppStorage, so they live in the throwaway suite.
@@ -107,8 +110,10 @@ private struct RenderSession {
             reset()
             model.selectedScreen = screen
             switch screen {
-            case .home: model.snapshot?.hoveredRowID = fixtures.historyIDs[1]
-            case .dictionary:
+            case .home:
+                model.snapshot?.hoveredRowID = fixtures.historyIDs[1]
+            case .language:
+                model.languageTab = .dictionary
                 model.snapshot?.hoveredRowID = fixtures.dictionaryHoverID
                 model.snapshot?.dictionarySuggestions = DictionarySuggestions.find(
                     in: [
@@ -116,12 +121,31 @@ private struct RenderSession {
                         "Подключился через Proxi.", "Проверь настройки Proxi.", "После обновления Proxi заработал."
                     ],
                     dictionary: fixtures.dictionary, bundledTerms: ["GitHub", "Proxy"])
-            case .snippets: model.snapshot?.hoveredRowID = fixtures.snippetHoverID
-            case .meetings: model.selectedMeetingID = fixtures.transcribedMeetingID
-            default: break
+            case .meetings:
+                model.selectedMeetingID = fixtures.transcribedMeetingID
+            case .system:
+                model.settingsSection = .recognition
+            default:
+                break
             }
             window("screen-\(screen.rawValue)")
         }
+
+        reset()
+        model.selectedScreen = .home
+        model.homeTab = .insights
+        window("screen-insights")
+
+        reset()
+        model.selectedScreen = .language
+        model.languageTab = .snippets
+        model.snapshot?.hoveredRowID = fixtures.snippetHoverID
+        window("screen-snippets")
+
+        reset()
+        model.selectedScreen = .language
+        model.languageTab = .style
+        window("screen-style")
 
         reset(fixtures.empty)
         model.selectedScreen = .home
@@ -142,7 +166,8 @@ private struct RenderSession {
         renderMeetingStates()
 
         reset()
-        model.selectedScreen = .style
+        model.selectedScreen = .language
+        model.languageTab = .style
         model.styleTab = .cleanup
         window("screen-style-cleanup")
 

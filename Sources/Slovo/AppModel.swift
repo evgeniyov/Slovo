@@ -9,11 +9,9 @@ import UniformTypeIdentifiers
 enum Screen: String, CaseIterable, Identifiable {
     case home
     case meetings
-    case insights
-    case dictionary
-    case snippets
-    case style
     case scratchpad
+    case language
+    case system
 
     var id: String { rawValue }
 
@@ -23,13 +21,32 @@ enum Screen: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "waveform"
         case .meetings: return "person.2.wave.2"
-        case .insights: return "chart.bar.xaxis"
-        case .dictionary: return "character.book.closed"
-        case .snippets: return "text.badge.plus"
-        case .style: return "textformat"
         case .scratchpad: return "note.text"
+        case .language: return "character.book.closed"
+        case .system: return "slider.horizontal.3"
         }
     }
+}
+
+/// Sub-tabs of the Dictation home screen.
+enum HomeTab: Hashable {
+    case history
+    case insights
+}
+
+/// Sub-tabs of the unified Language & Rules screen.
+enum LanguageTab: Hashable {
+    case dictionary
+    case snippets
+    case style
+}
+
+/// Active model download surfaced globally in the sidebar and top bar.
+struct ActiveModelDownload {
+    let title: String
+    let progress: Double
+    let engineID: EngineID?
+    let isSpeakerModel: Bool
 }
 
 /// Sections of the settings sheet.
@@ -82,6 +99,8 @@ struct AppAlert: Identifiable {
 enum DictationReadiness: Equatable {
     case checking
     case ready(EngineID)
+    /// Audio message mode needs no downloaded speech model.
+    case readyAudioOnly
     case permissionsNeeded
     case modelMissing(EngineID)
     case downloading(EngineID, Double)
@@ -173,8 +192,10 @@ enum MeetingSectionFilter: Hashable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published var selectedScreen: Screen = .home
+    @Published var homeTab: HomeTab = .history
+    @Published var languageTab: LanguageTab = .dictionary
     @Published var isSettingsPresented = false
-    @Published var settingsSection: SettingsSection = .general
+    @Published var settingsSection: SettingsSection = .recognition
     @Published var isShortcutsPresented = false
     @Published var isTroubleshootingPresented = false
     @Published var selectedMeetingID: UUID?
@@ -204,6 +225,7 @@ final class AppModel: ObservableObject {
     let frontmostApp: FrontmostApp
     let hotkeys: HotkeyMonitor
     let pasteLast: PasteLastShortcut
+    let audioMessageShortcut: PasteLastShortcut
     let inserter: TextInserter
     let recorder: MicrophoneRecorder
     let audioDevices: AudioDeviceObserver
@@ -266,6 +288,7 @@ final class AppModel: ObservableObject {
         frontmostApp = FrontmostApp()
         hotkeys = HotkeyMonitor()
         pasteLast = PasteLastShortcut()
+        audioMessageShortcut = PasteLastShortcut()
         inserter = TextInserter(permissions: permissions)
         recorder = MicrophoneRecorder()
         audioDevices = AudioDeviceObserver()
@@ -298,9 +321,10 @@ final class AppModel: ObservableObject {
             mixedLanguage: MixedLanguageHelper(engines: engines, models: models, settings: settings)
         ))
         self.dictation = dictation
-        wiring = ServiceWiring(settings: settings, models: models, engines: engines, pasteLast: pasteLast) {
-            Task { await dictation.pasteLastTranscript() }
-        }
+        wiring = ServiceWiring(settings: settings, models: models, engines: engines, pasteLast: pasteLast,
+                               pasteLastAction: { Task { await dictation.pasteLastTranscript() } },
+                               audioMessage: audioMessageShortcut,
+                               audioMessageAction: { dictation.toggleAudioMessage() })
         // Registrars of their own: one registrar holds one hot key, and paste-last keeps its
         // shortcut while the mark-moment and microphone ones come and go with recordings.
         meetingWiring = MeetingWiring(settings: settings, recorder: meetingRecorder, shortcut: PasteLastShortcut(),
@@ -434,8 +458,15 @@ final class AppModel: ObservableObject {
         if let section {
             settingsSection = section
         }
+        selectedScreen = .system
+        isSettingsPresented = false
         showMainWindow()
-        isSettingsPresented = true
+    }
+
+    func openLanguage(_ tab: LanguageTab) {
+        languageTab = tab
+        selectedScreen = .language
+        showMainWindow()
     }
 
     func showShortcuts() {
@@ -584,14 +615,40 @@ final class AppModel: ObservableObject {
     }
 
     /// Engines other than `engine` whose models can run now, for "re-run with".
-    func readyEngines(excluding engine: EngineID) -> [EngineID] {
+    func readyEngines(excluding engine: EngineID?) -> [EngineID] {
         EngineID.transcriptionEngines.filter { $0 != engine && modelStatus($0).isUsable }
+    }
+
+    /// Any speech or speaker model currently downloading, for the sidebar and top bar.
+    var activeModelDownload: ActiveModelDownload? {
+        for engine in EngineID.allCases {
+            if case let .downloading(progress) = modelStatus(engine) {
+                return ActiveModelDownload(title: engine.displayName, progress: progress,
+                                           engineID: engine, isSpeakerModel: false)
+            }
+        }
+        if case let .downloading(progress) = speakerModelStatus {
+            return ActiveModelDownload(title: localizer.t("settings.meetings.speakerModel"),
+                                       progress: progress, engineID: nil, isSpeakerModel: true)
+        }
+        return nil
+    }
+
+    func cancelActiveDownload(_ download: ActiveModelDownload) {
+        if let engineID = download.engineID {
+            models.cancelDownload(engineID)
+        } else if download.isSpeakerModel {
+            diarization.cancelDownload()
+        }
     }
 
     var readiness: DictationReadiness {
         let required: [PermissionKind] = [.microphone, .accessibility, .inputMonitoring]
         if required.contains(where: { [.denied, .notDetermined].contains(permissionStatus($0)) }) {
             return .permissionsNeeded
+        }
+        if settings.dictationOutputMode == .audioMessage {
+            return .readyAudioOnly
         }
         let engine = settings.engine(for: .dictation(settings.languageMode))
         switch modelStatus(engine) {
@@ -622,6 +679,14 @@ final class AppModel: ObservableObject {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+    }
+
+    @discardableResult
+    func copyAudioToPasteboard(_ entry: HistoryEntry) -> Bool {
+        guard let url = history.audioURL(for: entry) else { return false }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([url as NSURL])
     }
 
     func togglePlayback(_ entry: HistoryEntry) {

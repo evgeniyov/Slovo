@@ -22,9 +22,11 @@
 "menu.status.recording" = "Идёт запись…";
 "menu.status.processing" = "Распознаём…";
 "menu.startHandsFree" = "Начать диктовку без рук";
+"menu.recordAudioMessage" = "Записать аудиосообщение";
 "menu.finishDictation" = "Закончить диктовку";
 "menu.cancelDictation" = "Отменить диктовку";
 "menu.pasteLast" = "Вставить последний текст";
+"menu.audioMessageMode" = "Вставлять как аудиосообщение";
 "menu.newMeeting" = "Записать встречу";
 "menu.stopMeeting" = "Остановить запись встречи";
 "menu.markMoment" = "Отметить момент";
@@ -38,8 +40,21 @@
 "sidebar.snippets" = "Сниппеты";
 "sidebar.style" = "Стиль";
 "sidebar.scratchpad" = "Заметки";
+"sidebar.language" = "Язык и правила";
+"sidebar.system" = "Модели и система";
 "sidebar.settings" = "Настройки";
 "sidebar.help" = "Справка";
+"language.subtitle" = "Термины, голосовые сниппеты и стиль текста в одном месте.";
+"system.subtitle" = "Локальные модели речи, клавиши, встречи и приватность.";
+"topbar.textKey" = "Текст";
+"topbar.audioKey" = "Аудио";
+"topbar.record" = "Запись";
+"topbar.stop" = "Стоп";
+"home.filter.all" = "Все";
+"home.try.title" = "Быстрая проверка";
+"home.try.subtitle" = "Удерживайте %@ для текста или нажмите %@, чтобы записать и вставить голосовое .m4a.";
+"home.try.text" = "Диктовать текст";
+"home.try.audio" = "Аудиосообщение";
 "help.shortcuts" = "Сочетания клавиш";
 "help.openModels" = "Открыть папку моделей";
 "help.openLogs" = "Открыть логи";
@@ -66,6 +81,7 @@
 "readiness.permissions" = "Нужны разрешения";
 "readiness.permissions.detail" = "Завершите настройку";
 "readiness.modelMissing" = "Модель не скачана";
+"readiness.download" = "Скачать модель";
 "readiness.downloading" = "Скачиваем модель · %ld%%";
 
 /* Common */
@@ -442,6 +458,8 @@
 "shortcuts.cancel.detail" = "Во время записи; ничего не вставится";
 "shortcuts.pasteLast" = "Вставить последний текст";
 "shortcuts.pasteLast.detail" = "Работает в любом приложении";
+"shortcuts.audioMessage" = "Записать аудиосообщение";
+"shortcuts.audioMessage.detail" = "Начать или закончить запись голосового (.m4a) в активное поле";
 "shortcuts.markMoment" = "Отметить момент";
 "shortcuts.markMoment.detail" = "Во время записи встречи";
 "shortcuts.meetingMicrophone" = "Включить или выключить микрофон";
@@ -476,6 +494,10 @@
 
 "settings.general.key" = "Клавиша диктовки";
 "settings.general.key.detail" = "Удерживайте, чтобы диктовать; нажмите дважды — без рук";
+"settings.general.outputMode" = "Режим вставки";
+"settings.general.outputMode.detail" = "Вставлять распознанный текст или сразу прикреплять голосовую запись (.m4a) в поле";
+"outputMode.text" = "Текст";
+"outputMode.audioMessage" = "Аудиосообщение";
 "settings.general.handsFree" = "Двойное нажатие — без рук";
 "settings.general.handsFree.detail" = "Запись идёт без удержания, пока не нажмёте клавишу ещё раз";
 "settings.general.maxLength" = "Предел записи без рук";
@@ -485,6 +507,8 @@
 "settings.general.pasteLast" = "Вставить последний текст";
 "settings.general.pasteLast.detail" = "Ещё раз вставляет последнюю диктовку в любом приложении";
 "settings.general.pasteLast.refused" = "Это сочетание уже занято macOS или другим приложением, выберите другое";
+"settings.general.audioShortcut" = "Запись аудиосообщения";
+"settings.general.audioShortcut.detail" = "Начинает или завершает запись голосового (.m4a) без смены основного режима";
 "settings.general.microphone" = "Микрофон";
 "settings.general.microphone.detail" = "Если он отключится, Slovo возьмёт микрофон системы";
 "settings.general.microphone.default" = "Как в системе";
@@ -561,6 +585,8 @@
 "engine.delete.title" = "Удалить %@?";
 "engine.delete.message" = "Файлы модели будут удалены с этого Mac. Потом их можно скачать снова.";
 "engine.delete.failed" = "Не удалось удалить модель";
+"engine.tradeoff.gigaamV4" = "Новая модель Zapformer для русского и английского с пунктуацией · ~370 МБ памяти, пока загружена";
+"engine.badge.bilingual" = "RU + EN";
 "engine.tradeoff.gigaamRNNT" = "Лучше всех по-русски, с пунктуацией · ~350 МБ памяти, пока загружена";
 "engine.tradeoff.gigaamCTC" = "Чуть быстрее, чуть менее точная · ~350 МБ памяти, пока загружена";
 "engine.tradeoff.parakeet" = "Лучшая для английского, неплохо понимает русский · работает на нейроядре";
@@ -676,6 +702,7 @@
 
 /* Flow bar */
 "flowbar.hint" = "Удерживайте %@ для диктовки";
+"flowbar.hint.audioMessage" = "Удерживайте %@ для аудио";
 "flowbar.clickToStart" = "Нажмите, чтобы начать диктовку без рук";
 "flowbar.cancel" = "Отменить";
 "flowbar.stop" = "Закончить";

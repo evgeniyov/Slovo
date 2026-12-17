@@ -245,7 +245,7 @@ def main() -> None:
     parser.add_argument("--debug", action="store_true", help="use the debug configuration")
     parser.add_argument("--windows", action="store_true", help="build only the Windows app as a zip")
     parser.add_argument("--windows-runtime", default="win-x64", choices=["win-x64", "win-arm64"])
-    parser.add_argument("--version", default=os.environ.get("VERSION", "0.5.1"))
+    parser.add_argument("--version", default=os.environ.get("VERSION", "0.6.0"))
     parser.add_argument("--build-number", default=os.environ.get("BUILD_NUMBER", ""))
     parser.add_argument("--sign-identity", default=os.environ.get("SIGN_IDENTITY", ""))
     args = parser.parse_args()

@@ -37,9 +37,12 @@ private struct GeneralSettings: View {
     @AppStorage(SettingsKey.showFlowBarWhenIdle) private var showFlowBar = true
     @AppStorage(SettingsKey.microphoneUID) private var microphoneUID = ""
     @AppStorage(SettingsKey.languageMode) private var languageModeRaw = LanguageMode.mixed.rawValue
+    @AppStorage(SettingsKey.dictationOutputMode) private var outputModeRaw = DictationOutputMode.text.rawValue
     @State private var pasteShortcut = HotkeyShortcut.pasteLastDefault
+    @State private var audioShortcut = HotkeyShortcut.audioMessageDefault
     /// macOS or another app holds the chosen paste-last shortcut, so it does nothing.
     @State private var isPasteShortcutRefused = false
+    @State private var isAudioShortcutRefused = false
 
     var body: some View {
         let key = enumBinding($keyRaw, default: DictationKey.fn)
@@ -51,6 +54,12 @@ private struct GeneralSettings: View {
                 KeyTestIndicator(hotkeys: model.hotkeys, key: key.wrappedValue)
                     .padding(.bottom, 10)
                 FnKeyWarnings(key: key.wrappedValue)
+                RowDivider()
+                SettingsRow(loc.t("settings.general.outputMode"), detail: loc.t("settings.general.outputMode.detail")) {
+                    PopupChoice(options: [(DictationOutputMode.text, loc.t("outputMode.text")),
+                                          (DictationOutputMode.audioMessage, loc.t("outputMode.audioMessage"))],
+                                selection: enumBinding($outputModeRaw, default: DictationOutputMode.text))
+                }
                 RowDivider()
                 SettingsRow(loc.t("settings.general.handsFree"), detail: loc.t("settings.general.handsFree.detail")) {
                     ThemedToggle(isOn: $handsFree)
@@ -79,6 +88,22 @@ private struct GeneralSettings: View {
                                 }))
                 }
                 if isPasteShortcutRefused {
+                    InlineNotice(symbol: "exclamationmark.triangle", text: loc.t("settings.general.pasteLast.refused"))
+                        .padding(.bottom, 12)
+                }
+                RowDivider()
+                SettingsRow(loc.t("settings.general.audioShortcut"), detail: loc.t("settings.general.audioShortcut.detail")) {
+                    PopupChoice(options: HotkeyShortcut.audioMessageChoices.map { ($0, $0.symbols) },
+                                selection: Binding(get: { audioShortcut }, set: { newValue in
+                                    audioShortcut = newValue
+                                    if model.snapshot == nil {
+                                        model.settings.audioMessageShortcut = newValue
+                                        _ = model.wiring.applySettings()
+                                        isAudioShortcutRefused = !model.wiring.isAudioMessageRegistered
+                                    }
+                                }))
+                }
+                if isAudioShortcutRefused {
                     InlineNotice(symbol: "exclamationmark.triangle", text: loc.t("settings.general.pasteLast.refused"))
                         .padding(.bottom, 12)
                 }
@@ -112,7 +137,9 @@ private struct GeneralSettings: View {
         }
         .onAppear {
             pasteShortcut = model.settings.pasteLastShortcut
+            audioShortcut = model.settings.audioMessageShortcut
             isPasteShortcutRefused = model.snapshot == nil && !model.wiring.isPasteLastRegistered
+            isAudioShortcutRefused = model.snapshot == nil && !model.wiring.isAudioMessageRegistered
         }
     }
 
@@ -218,6 +245,7 @@ struct FnKeyWarnings: View {
 @MainActor
 func engineTradeoffText(_ id: EngineID, loc: Localizer) -> String {
     switch id {
+    case .gigaamV4: return loc.t("engine.tradeoff.gigaamV4")
     case .gigaamRNNT: return loc.t("engine.tradeoff.gigaamRNNT")
     case .gigaamCTC: return loc.t("engine.tradeoff.gigaamCTC")
     case .parakeet: return loc.t("engine.tradeoff.parakeet")
@@ -362,7 +390,9 @@ struct EngineModelRow: View {
                  onDownload: { model.models.startDownload(id) },
                  onCancel: { model.models.cancelDownload(id) },
                  onDelete: { model.deleteModel(id) }) {
-            if isRecommended {
+            if id == .gigaamV4 {
+                StatusBadge(text: loc.t("engine.badge.bilingual"), tone: .accent, showsDot: false)
+            } else if isRecommended {
                 StatusBadge(text: id == .gigaamRNNT ? loc.t("engine.recommended.russian") : loc.t("engine.recommended.english"),
                             tone: .accent, showsDot: false)
             } else if id == .whisperTurbo {
@@ -636,8 +666,8 @@ private struct PrivacySettings: View {
                 SettingsRow(loc.t("settings.privacy.preview"), detail: retentionPreviewText) { EmptyView() }
             }
             .onAppear { retentionPreview = model.retention.preview() }
-            .onChange(of: historyRaw) { _ in retentionPreview = model.retention.preview() }
-            .onChange(of: audioRaw) { _ in retentionPreview = model.retention.preview() }
+            .onChange(of: historyRaw) { _, _ in retentionPreview = model.retention.preview() }
+            .onChange(of: audioRaw) { _, _ in retentionPreview = model.retention.preview() }
 
             SettingsGroup(loc.t("settings.group.data")) {
                 SettingsRow(loc.t("settings.privacy.openFolder"), detail: displayPath(model.directories.base)) {
@@ -729,7 +759,7 @@ private struct AboutSettings: View {
             }
 
             SettingsGroup(loc.t("settings.about.licenses")) {
-                LicenseRow(name: "GigaAM v3", license: "MIT", detail: loc.t("settings.about.gigaam"))
+                LicenseRow(name: "GigaAM v3 / v4", license: "MIT", detail: loc.t("settings.about.gigaam"))
                 RowDivider()
                 LicenseRow(name: "NVIDIA Parakeet TDT 0.6B v3", license: "CC-BY-4.0", detail: loc.t("settings.about.parakeet"))
                 RowDivider()

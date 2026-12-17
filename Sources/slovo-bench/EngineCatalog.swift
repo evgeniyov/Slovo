@@ -8,6 +8,7 @@ enum EngineCatalog {
     }
 
     static let entries: [Entry] = [
+        Entry(id: "gigaam-v4-rnnt", summary: "GigaAM v4 RU+EN (Сбер) с пунктуацией, Zapformer transducer, через sherpa-onnx"),
         Entry(id: "gigaam-v3-rnnt", summary: "GigaAM v3 (Сбер) с пунктуацией, transducer, через sherpa-onnx"),
         Entry(id: "gigaam-v3-ctc", summary: "GigaAM v3 (Сбер) с пунктуацией, CTC, через sherpa-onnx"),
         Entry(id: "parakeet-v3", summary: "NVIDIA Parakeet TDT 0.6B v3 через FluidAudio (Core ML)"),
@@ -32,6 +33,9 @@ enum EngineCatalog {
 
     static func make(_ id: String, paths: BenchPaths) throws -> any TranscriptionEngine {
         switch id {
+        case "gigaam-v4-rnnt":
+            return GigaAMEngine(id: id, variant: .transducerV4,
+                                modelsDirectory: ModelStore.root.appendingPathComponent("gigaam-v4", isDirectory: true))
         case "gigaam-v3-rnnt":
             return GigaAMEngine(id: id, variant: .transducer)
         case "gigaam-v3-ctc":
@@ -62,6 +66,8 @@ enum EngineCatalog {
     static func modelDirectory(_ id: String) -> URL? {
         let gigaAM = ModelStore.root.appendingPathComponent("gigaam-v3", isDirectory: true)
         switch id {
+        case "gigaam-v4-rnnt":
+            return ModelStore.root.appendingPathComponent("gigaam-v4/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28", isDirectory: true)
         case "gigaam-v3-rnnt":
             return gigaAM.appendingPathComponent("sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16", isDirectory: true)
         case "gigaam-v3-ctc":

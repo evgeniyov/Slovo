@@ -17,6 +17,7 @@ struct ShortcutsSheet: View {
             (loc.t("shortcuts.finish"), loc.t("shortcuts.finish.detail"), [key]),
             (loc.t("shortcuts.cancel"), loc.t("shortcuts.cancel.detail"), ["esc"]),
             (loc.t("shortcuts.pasteLast"), loc.t("shortcuts.pasteLast.detail"), [model.settings.pasteLastShortcut.symbols]),
+            (loc.t("shortcuts.audioMessage"), loc.t("shortcuts.audioMessage.detail"), [model.settings.audioMessageShortcut.symbols]),
             (loc.t("shortcuts.markMoment"), loc.t("shortcuts.markMoment.detail"), [model.settings.highlightShortcut.symbols]),
             (loc.t("shortcuts.meetingMicrophone"), loc.t("shortcuts.meetingMicrophone.detail"),
              [model.settings.microphoneShortcut.symbols]),

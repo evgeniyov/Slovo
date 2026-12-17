@@ -7,6 +7,16 @@ public enum DictationMode: String, Codable, Sendable {
     case handsFree
 }
 
+/// What a finished dictation inserts into the focused field.
+public enum DictationOutputMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    /// Transcribe speech and paste the resulting text.
+    case text
+    /// Skip transcription and paste a recorded `.m4a` audio message into the active field.
+    case audioMessage
+
+    public var id: String { rawValue }
+}
+
 /// Where the text of a dictation goes.
 public enum DictationTarget: Equatable, Sendable {
     /// Pasted into the focused field of the frontmost app.
@@ -38,11 +48,15 @@ public struct RecordingInfo: Equatable, Sendable {
     /// `ProcessInfo.systemUptime` when capture began.
     public var startedAt: TimeInterval
     public var target: DictationTarget
+    /// Whether this recording will insert transcribed text or an audio message clip.
+    public var outputMode: DictationOutputMode
 
-    public init(mode: DictationMode, startedAt: TimeInterval, target: DictationTarget) {
+    public init(mode: DictationMode, startedAt: TimeInterval, target: DictationTarget,
+                outputMode: DictationOutputMode = .text) {
         self.mode = mode
         self.startedAt = startedAt
         self.target = target
+        self.outputMode = outputMode
     }
 }
 

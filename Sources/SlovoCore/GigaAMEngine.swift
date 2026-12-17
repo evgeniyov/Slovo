@@ -9,6 +9,7 @@ public final class GigaAMEngine: TranscriptionEngine {
     public enum Variant: String, Sendable {
         case transducer
         case ctc
+        case transducerV4
     }
 
     /// ONNX Runtime threads per decode. On an M4 (4 performance cores) 4 was fastest
@@ -153,7 +154,7 @@ public final class GigaAMEngine: TranscriptionEngine {
         let file = { (name: String) in folder.appendingPathComponent(name) }
         let model: GigaAMRecognizer.Model
         switch variant {
-        case .transducer:
+        case .transducer, .transducerV4:
             model = .transducer(encoder: file("encoder.int8.onnx"), decoder: file("decoder.onnx"),
                                 joiner: file("joiner.onnx"))
         case .ctc:
@@ -274,6 +275,7 @@ extension GigaAMEngine.Variant {
         switch self {
         case .transducer: return "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16"
         case .ctc: return "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16"
+        case .transducerV4: return "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28"
         }
     }
 
@@ -285,6 +287,9 @@ extension GigaAMEngine.Variant {
                     ("joiner.onnx", 2_712_896), ("tokens.txt", 13_354)]
         case .ctc:
             return [("model.int8.onnx", 224_893_661), ("tokens.txt", 2_007)]
+        case .transducerV4:
+            return [("encoder.int8.onnx", 240_077_125), ("decoder.onnx", 4_600_143),
+                    ("joiner.onnx", 2_712_927), ("tokens.txt", 9_982)]
         }
     }
 }

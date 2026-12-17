@@ -164,6 +164,31 @@ final class IntegrationWiringTests: XCTestCase {
         XCTAssertEqual(registrar.shortcut, custom)
     }
 
+    func testAudioMessageShortcutFollowsSettingAndTriggersAction() async throws {
+        let pasteRegistrar = ShortcutRegistrar()
+        let audioRegistrar = ShortcutRegistrar()
+        var triggered = 0
+        let wiring = ServiceWiring(settings: settings, models: DictationFakes.Models(), engines: DictationFakes.Engines(),
+                                   pasteLast: pasteRegistrar, pasteLastAction: {},
+                                   audioMessage: audioRegistrar, audioMessageAction: { triggered += 1 })
+        wiring.start()
+        defer { wiring.stop() }
+        XCTAssertEqual(audioRegistrar.registrations, [.audioMessageDefault])
+        XCTAssertTrue(wiring.isAudioMessageRegistered)
+
+        audioRegistrar.fire()
+        XCTAssertEqual(triggered, 1)
+
+        let custom = HotkeyShortcut(keyCode: 0, modifiers: [.control, .option])
+        settings.audioMessageShortcut = custom
+        let followed = await DictationFakes.waitUntil { audioRegistrar.registrations.last == custom }
+        XCTAssertTrue(followed)
+        XCTAssertEqual(audioRegistrar.shortcut, custom)
+
+        wiring.stop()
+        XCTAssertNil(audioRegistrar.shortcut)
+    }
+
     func testRefusedShortcutIsNotRetriedUntilTheSettingChanges() {
         let registrar = ShortcutRegistrar()
         registrar.refuses = true

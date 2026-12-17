@@ -22,19 +22,22 @@ struct MeetingTrimSheet: View {
     @State private var cuts: [Range<TimeInterval>]
     @State private var preview: Preview?
     @State private var previewFolder: URL?
+    @State private var previewTask: Task<Void, Never>?
     @State private var operation: Operation?
     @State private var failure: String?
     let meeting: MeetingRecord
 
     init(meeting: MeetingRecord, initialCuts: [Range<TimeInterval>] = []) {
         self.meeting = meeting
-        _endText = State(initialValue: Self.timeText(meeting.duration))
+        _endText = State(initialValue: MeetingEditPlan.formatTime(meeting.duration))
         _cuts = State(initialValue: initialCuts)
     }
 
     private var selection: Range<TimeInterval>? {
-        let endTime = endText == Self.timeText(meeting.duration) ? meeting.duration : time(endText)
-        guard let start = time(startText), let end = endTime,
+        let endTime = endText == MeetingEditPlan.formatTime(meeting.duration)
+            ? meeting.duration
+            : MeetingEditPlan.parseTime(endText)
+        guard let start = MeetingEditPlan.parseTime(startText), let end = endTime,
               start >= 0, start < end, end <= meeting.duration else { return nil }
         return start..<end
     }
@@ -46,9 +49,7 @@ struct MeetingTrimSheet: View {
     }
 
     private var keepSelection: MeetingEditPlan? {
-        guard let selection else { return nil }
-        let outside = [0..<selection.lowerBound, selection.upperBound..<meeting.duration].filter { !$0.isEmpty }
-        return edit(removing: cuts + outside)
+        selection.flatMap { try? MeetingEditPlan(sourceDuration: meeting.duration, keeping: $0, removing: cuts) }
     }
 
     var body: some View {
@@ -75,7 +76,7 @@ struct MeetingTrimSheet: View {
                     }
                     Spacer()
                     if let plan {
-                        Text(loc.t("meetings.trim.length", Self.timeText(plan.duration)))
+                        Text(loc.t("meetings.trim.length", MeetingEditPlan.formatTime(plan.duration)))
                             .font(theme.captionFont.monospacedDigit())
                             .foregroundStyle(theme.textSecondary)
                     }
@@ -130,7 +131,7 @@ struct MeetingTrimSheet: View {
             HStack {
                 Text("00:00")
                 Spacer()
-                Text(Self.timeText(meeting.duration))
+                Text(MeetingEditPlan.formatTime(meeting.duration))
             }
             .font(theme.monoCaptionFont)
             .foregroundStyle(theme.textSecondary)
@@ -193,7 +194,9 @@ struct MeetingTrimSheet: View {
                 VStack(spacing: 4) {
                     ForEach(cuts, id: \.self) { cut in
                         HStack {
-                            let times = loc.t("meetings.trim.interval", Self.timeText(cut.lowerBound), Self.timeText(cut.upperBound))
+                            let times = loc.t("meetings.trim.interval",
+                                              MeetingEditPlan.formatTime(cut.lowerBound),
+                                              MeetingEditPlan.formatTime(cut.upperBound))
                             Text(times)
                                 .font(theme.monoCaptionFont)
                             Spacer()
@@ -229,8 +232,8 @@ struct MeetingTrimSheet: View {
 
     private func select(_ range: Range<TimeInterval>) {
         guard operation == nil else { return }
-        startText = Self.timeText(range.lowerBound)
-        endText = Self.timeText(range.upperBound)
+        startText = MeetingEditPlan.formatTime(range.lowerBound)
+        endText = MeetingEditPlan.formatTime(range.upperBound)
     }
 
     private func edit(removing cuts: [Range<TimeInterval>]) -> MeetingEditPlan? {
@@ -241,25 +244,6 @@ struct MeetingTrimSheet: View {
         stopPreview()
         failure = nil
         self.cuts = cuts
-    }
-
-    private func time(_ text: String) -> TimeInterval? {
-        let text = text.trimmingCharacters(in: .whitespaces)
-        let parts = text.replacingOccurrences(of: ",", with: ".").split(separator: ":", omittingEmptySubsequences: false)
-        guard (1...3).contains(parts.count), let last = parts.last,
-              let seconds = Double(last), seconds >= 0, seconds.isFinite else { return nil }
-        guard parts.count > 1 else { return seconds }
-        guard seconds < 60, let minutes = Int(parts[parts.count - 2]), minutes >= 0 else { return nil }
-        guard parts.count == 3 else { return Double(minutes) * 60 + seconds }
-        guard minutes < 60, let hours = Int(parts[0]), hours >= 0 else { return nil }
-        return Double(hours) * 3600 + Double(minutes) * 60 + seconds
-    }
-
-    private static func timeText(_ value: TimeInterval) -> String {
-        let milliseconds = Int((value * 1000).rounded())
-        let seconds = milliseconds / 1000
-        let fraction = milliseconds % 1000
-        return TranscriptMerger.timestamp(Double(seconds)) + (fraction == 0 ? "" : String(format: ".%03d", fraction))
     }
 
     private var isPlayingSelection: Bool {
@@ -295,17 +279,26 @@ struct MeetingTrimSheet: View {
         stopPreview()
         operation = .preparingPreview
         failure = nil
-        Task {
-            defer { operation = nil }
+        previewTask = Task {
+            defer {
+                if operation == .preparingPreview { operation = nil }
+                previewTask = nil
+            }
             let id = UUID()
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SlovoPreview-\(id.uuidString)")
             previewFolder = folder
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
                 let tracks = try await model.meetingStore.renderTrimmedAudio(of: meeting.id, removing: cuts, to: folder)
+                guard !Task.isCancelled else {
+                    try? FileManager.default.removeItem(at: folder)
+                    return
+                }
                 try playback.load(id: id, microphone: tracks.microphone, system: tracks.system)
                 playback.play()
                 preview = .result
+            } catch is CancellationError {
+                try? FileManager.default.removeItem(at: folder)
             } catch MeetingTrimError.noMedia {
                 stopPreview()
                 failure = loc.t("meetings.error.playback.noAudio")
@@ -321,6 +314,8 @@ struct MeetingTrimSheet: View {
     }
 
     private func stopPreview() {
+        previewTask?.cancel()
+        previewTask = nil
         playback.stop()
         preview = nil
         if let folder = previewFolder {
@@ -415,6 +410,7 @@ private struct MeetingEditTimeline: View {
     }
 
     private func position(_ time: TimeInterval, width: CGFloat) -> CGFloat {
-        CGFloat(time / duration) * width
+        guard duration > 0 else { return 0 }
+        return CGFloat(time / duration) * width
     }
 }

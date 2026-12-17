@@ -246,6 +246,9 @@ public final class EngineManager: ObservableObject, LanguageEngineProviding {
                                       modelsRoot: URL) throws -> any TranscriptionEngine {
         let gigaAM = modelsRoot.appendingPathComponent("gigaam-v3", isDirectory: true)
         switch id {
+        case .gigaamV4:
+            return GigaAMEngine(id: id.rawValue, variant: .transducerV4,
+                                modelsDirectory: modelsRoot.appendingPathComponent("gigaam-v4", isDirectory: true))
         case .gigaamRNNT:
             return GigaAMEngine(id: id.rawValue, variant: .transducer, modelsDirectory: gigaAM)
         case .gigaamCTC:

@@ -8,7 +8,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Company>Slovo</Company>
     <Product>Slovo</Product>
-    <Version>0.5.1</Version>
+    <Version>0.6.0</Version>
     <Deterministic>true</Deterministic>
     <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
   </PropertyGroup>

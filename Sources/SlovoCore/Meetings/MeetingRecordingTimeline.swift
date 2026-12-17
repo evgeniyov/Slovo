@@ -12,7 +12,10 @@ final class MeetingRecordingTimeline: @unchecked Sendable {
     }
 
     func pause(at hostTime: UInt64) {
-        lock.withLock { pauseStart = frame(at: hostTime) }
+        lock.withLock {
+            guard pauseStart == nil else { return }
+            pauseStart = frame(at: hostTime)
+        }
     }
 
     func resume(at hostTime: UInt64) {

@@ -3,6 +3,8 @@ import SlovoCore
 import SwiftUI
 
 struct InsightsScreen: View {
+    var embedded = false
+
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
@@ -11,7 +13,9 @@ struct InsightsScreen: View {
         let insights = model.insights
         PanelScroll {
             VStack(alignment: .leading, spacing: 16) {
-                PageHeader(loc.t("sidebar.insights"), subtitle: loc.t("insights.subtitle"))
+                if !embedded {
+                    PageHeader(loc.t("sidebar.insights"), subtitle: loc.t("insights.subtitle"))
+                }
 
                 if insights.dictationCount == 0 {
                     InlineNotice(symbol: "chart.bar.xaxis", text: loc.t("insights.empty"), tone: .neutral)

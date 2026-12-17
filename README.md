@@ -1,18 +1,18 @@
 # Slovo
 
-**Push-to-talk dictation in Russian and English on your Mac.** Speech recognition runs locally without cloud processing. On an Apple Silicon Mac with macOS 14.4 or later, download the DMG from [GitHub Releases](https://github.com/evgeniyov/Slovo/releases) and drag Slovo to Applications. Follow setup to grant permissions and download a speech model. Hold Fn while you speak. Release it to paste the text at the cursor.
+**Push-to-talk dictation and voice messages in Russian and English on your Mac.** Speech recognition runs locally without cloud processing. On an Apple Silicon Mac with macOS 14.4 or later, download the DMG from [GitHub Releases](https://github.com/evgeniyov/Slovo/releases) and drag Slovo to Applications. Follow setup to grant permissions and download a speech model. Hold Fn while you speak to paste text at the cursor, or press `⌃⌘A` to record and paste an `.m4a` audio message.
 
 ## What Slovo does
 
-Hold the dictation key and speak in Russian or English. When you release the key, the text appears in the active field. Slovo also records meetings and calls, labels speakers in the transcript, and exports it as Markdown.
+Hold the dictation key and speak in Russian or English. When you release the key, the text appears in the active field. You can also record and insert an `.m4a` voice clip directly into messengers and editors without running speech recognition. Slovo records meetings and calls with pause and multi-cut trimming, labels speakers in the transcript, and exports transcripts as Markdown.
 
 ### Screenshots
 
-| Home | Dictionary |
+| Dictation | Language & Rules |
 |---|---|
-| ![Slovo home screen](docs/screenshots/home.png) | ![Dictionary and suggestions](docs/screenshots/dictionary.png) |
+| ![Slovo dictation workspace](docs/screenshots/home.png) | ![Language and rules](docs/screenshots/dictionary.png) |
 
-| Meetings | Recognition settings |
+| Meetings | Models & System |
 |---|---|
 | ![Meeting details with transcript](docs/screenshots/meetings.png) | ![Speech recognition engines and models](docs/screenshots/settings-recognition.png) |
 
@@ -29,11 +29,11 @@ On first launch on the Mac, set the dictation key, download a model, and grant p
 
 ## macOS features
 
-- **Push-to-talk and hands-free dictation.** The panel shows when Slovo listens, recognizes speech, or copies text.
-- **Russian, English, and mixed speech.** You can choose engines for dictation and meetings. For Russian speech with English terms, use the fast mode with a helper or the accurate mode with Whisper.
-- **Dictionary, snippets, and cleanup.** Slovo suggests a replacement when the same misrecognized term appears repeatedly in your history. The dictionary can correct "кибернетес" to Kubernetes. A snippet expands a short phrase into saved text. Cleanup removes filler words and repetitions.
-- **History and notes.** Search past dictation, play recordings, or transcribe them with another engine. You can also dictate directly into a note.
-- **Meetings.** Slovo records the microphone and system audio, with optional screen recording. Transcripts include timestamps, speaker labels, and important moments. Speaker separation requires macOS 15 or later.
+- **Push-to-talk, hands-free dictation, and audio messages.** The top bar lets you switch microphones and output mode (`Text` or `Audio message (.m4a)`), or use the dedicated `⌃⌘A` shortcut to record and paste a voice message without leaving text mode.
+- **Russian, English, and mixed speech.** Supports bilingual **GigaAM v4 RU+EN**, GigaAM v3, Parakeet v3, Whisper large-v3 turbo, and Apple Dictation. Active model downloads show live progress across the sidebar and top bar.
+- **Language & Rules.** Dictionary terms, automatic replacement suggestions, voice snippets, style presets, and filler-word cleanup live in one tabbed workspace.
+- **History, insights, and notes.** Filter past dictations by text or audio message, play clips inline, re-transcribe with another engine, inspect WPM and streak insights, or dictate directly into notes.
+- **Meetings.** Slovo records the microphone and system audio with pause/resume, optional screen recording, sections, and multi-cut audio trimming. Transcripts include timestamps, speaker labels, and important moments. Speaker separation requires macOS 15 or later.
 - **Inbox.** Import audio from the Inbox folder or recordings from Android and transcribe them as meetings.
 - **Claude integration.** Claude can read meetings through local MCP. With separate permission, it can add summaries, decisions, and tasks.
 - The interface is available in Russian and English.
@@ -50,6 +50,7 @@ For meetings, Slovo saves microphone and system audio on separate tracks. After 
 
 | Model | Use | License |
 |---|---|---|
+| [GigaAM v4 RU+EN](https://github.com/salute-developers/GigaAM) (Sber) | Bilingual Russian and English speech via sherpa-onnx and ONNX Runtime | MIT |
 | [GigaAM v3 RNNT and CTC](https://github.com/salute-developers/GigaAM) (Sber) | Russian and mixed speech via sherpa-onnx and ONNX Runtime | MIT |
 | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (NVIDIA) | English speech and mixed-language helper, via FluidAudio and Core ML on Mac | CC BY 4.0 |
 | [Whisper large-v3 turbo](https://github.com/openai/whisper) (OpenAI) | Accurate mixed dictation and mixed-language helper via [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and Metal | MIT |
@@ -85,8 +86,8 @@ Check that `xcodebuild -version` shows the selected Xcode 26 version. SwiftPM do
 You need the .NET 10 SDK. To create the packages, install Python 3 and add the NSIS compiler (`makensis`) to `PATH`. Run these commands in PowerShell from the repository root.
 
 ```powershell
-dotnet publish Windows/src/Slovo.App -c Release -r win-x64 --self-contained -p:Version=0.5.1 -o dist/Slovo-win-x64
-python Windows/package/build_release.py dist/Slovo-win-x64 --version 0.5.1 --output dist/release
+dotnet publish Windows/src/Slovo.App -c Release -r win-x64 --self-contained -p:Version=0.6.0 -o dist/Slovo-win-x64
+python Windows/package/build_release.py dist/Slovo-win-x64 --version 0.6.0 --output dist/release
 ```
 
 The Windows version supports dictation and meeting recording. Windows development is on hold, and the helper for English terms is currently available on Mac. See the [Windows documentation](docs/WINDOWS.md).
@@ -126,7 +127,7 @@ Optional Mac tests use models you have already downloaded.
 
 For .NET tests, `SLOVO_MODELS_DIR` points to the speech recognition model directory. Set `SLOVO_DIARIZATION_MODELS_DIR` to the downloaded `diarization-onnx` directory for speaker separation tests.
 
-CI runs macOS and Windows tests on pushes to `main` and on pull requests. Tags such as `v0.5.1` trigger installer builds in GitHub Actions.
+CI runs macOS and Windows tests on pushes to `main` and on pull requests. Tags such as `v0.6.0` trigger installer builds in GitHub Actions.
 
 ## License
 

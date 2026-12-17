@@ -22,24 +22,39 @@
 "menu.status.recording" = "Recording…";
 "menu.status.processing" = "Transcribing…";
 "menu.startHandsFree" = "Start hands-free dictation";
+"menu.recordAudioMessage" = "Record audio message";
 "menu.finishDictation" = "Finish dictation";
 "menu.cancelDictation" = "Cancel dictation";
 "menu.pasteLast" = "Paste last transcript";
+"menu.audioMessageMode" = "Insert as audio message";
 "menu.newMeeting" = "New meeting recording";
 "menu.stopMeeting" = "Stop meeting recording";
 "menu.markMoment" = "Mark moment";
 "menu.recordMicrophone" = "Record microphone";
 
 /* Sidebar */
-"sidebar.home" = "Home";
+"sidebar.home" = "Dictation";
 "sidebar.meetings" = "Meetings";
 "sidebar.insights" = "Insights";
 "sidebar.dictionary" = "Dictionary";
 "sidebar.snippets" = "Snippets";
 "sidebar.style" = "Style";
-"sidebar.scratchpad" = "Scratchpad";
+"sidebar.scratchpad" = "Notes";
+"sidebar.language" = "Language & Rules";
+"sidebar.system" = "Models & System";
 "sidebar.settings" = "Settings";
 "sidebar.help" = "Help";
+"language.subtitle" = "Terms, voice snippets, and writing style in one place.";
+"system.subtitle" = "Local speech models, shortcuts, meetings, and privacy.";
+"topbar.textKey" = "Text";
+"topbar.audioKey" = "Audio";
+"topbar.record" = "Record";
+"topbar.stop" = "Stop";
+"home.filter.all" = "All";
+"home.try.title" = "Quick check";
+"home.try.subtitle" = "Hold %@ to dictate text, or press %@ to record and paste an .m4a voice message.";
+"home.try.text" = "Dictate text";
+"home.try.audio" = "Audio message";
 "help.shortcuts" = "Keyboard shortcuts";
 "help.openModels" = "Open models folder";
 "help.openLogs" = "Open logs";
@@ -66,6 +81,7 @@
 "readiness.permissions" = "Permissions needed";
 "readiness.permissions.detail" = "Finish setup to dictate";
 "readiness.modelMissing" = "Model not downloaded";
+"readiness.download" = "Download model";
 "readiness.downloading" = "Downloading model · %ld%%";
 
 /* Common */
@@ -442,6 +458,8 @@
 "shortcuts.cancel.detail" = "While recording; nothing is inserted";
 "shortcuts.pasteLast" = "Paste last transcript";
 "shortcuts.pasteLast.detail" = "Works in any app";
+"shortcuts.audioMessage" = "Record audio message";
+"shortcuts.audioMessage.detail" = "Start or finish an .m4a audio clip for the active field";
 "shortcuts.markMoment" = "Mark a moment";
 "shortcuts.markMoment.detail" = "While a meeting records";
 "shortcuts.meetingMicrophone" = "Switch the microphone";
@@ -476,6 +494,10 @@
 
 "settings.general.key" = "Dictation key";
 "settings.general.key.detail" = "Hold to dictate, double-tap for hands-free";
+"settings.general.outputMode" = "Insert mode";
+"settings.general.outputMode.detail" = "Paste recognized text or attach a voice recording (.m4a) into the active field";
+"outputMode.text" = "Text";
+"outputMode.audioMessage" = "Audio message";
 "settings.general.handsFree" = "Double-tap for hands-free";
 "settings.general.handsFree.detail" = "Recording continues after release until you tap the key again";
 "settings.general.maxLength" = "Hands-free limit";
@@ -485,6 +507,8 @@
 "settings.general.pasteLast" = "Paste last transcript";
 "settings.general.pasteLast.detail" = "Inserts the latest dictation again, in any app";
 "settings.general.pasteLast.refused" = "macOS or another app already uses this shortcut; choose another";
+"settings.general.audioShortcut" = "Record audio message";
+"settings.general.audioShortcut.detail" = "Starts or finishes a voice message clip (.m4a) without switching insert mode";
 "settings.general.microphone" = "Microphone";
 "settings.general.microphone.detail" = "Slovo uses the system default when this one is disconnected";
 "settings.general.microphone.default" = "System default";
@@ -561,6 +585,8 @@
 "engine.delete.title" = "Delete %@?";
 "engine.delete.message" = "The model files will be removed from this Mac. You can download them again later.";
 "engine.delete.failed" = "Could not delete the model";
+"engine.tradeoff.gigaamV4" = "New Zapformer model for Russian and English with punctuation · ~370 MB RAM while loaded";
+"engine.badge.bilingual" = "RU + EN";
 "engine.tradeoff.gigaamRNNT" = "Best Russian with punctuation · ~350 MB RAM while loaded";
 "engine.tradeoff.gigaamCTC" = "A little faster, a little less accurate · ~350 MB RAM while loaded";
 "engine.tradeoff.parakeet" = "Best English, good Russian · runs on the Neural Engine";
@@ -676,6 +702,7 @@
 
 /* Flow bar */
 "flowbar.hint" = "Hold %@ to dictate";
+"flowbar.hint.audioMessage" = "Hold %@ for audio";
 "flowbar.clickToStart" = "Click to start hands-free dictation";
 "flowbar.cancel" = "Cancel";
 "flowbar.stop" = "Finish";

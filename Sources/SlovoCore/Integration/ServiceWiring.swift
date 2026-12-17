@@ -14,26 +14,34 @@ public final class ServiceWiring {
     private let engines: EngineProviding
     private let pasteLast: GlobalShortcutRegistering
     private let pasteLastAction: @MainActor () -> Void
+    private let audioMessage: GlobalShortcutRegistering?
+    private let audioMessageAction: (@MainActor () -> Void)?
     private let log = SlovoLog.logger("Wiring")
 
     /// The shortcut last handed to the registrar, registered or refused, so a refused
     /// one is not retried on every unrelated settings change.
     private var appliedShortcut: HotkeyShortcut?
     public private(set) var isPasteLastRegistered = false
+    private var appliedAudioMessageShortcut: HotkeyShortcut?
+    public private(set) var isAudioMessageRegistered = false
     /// Engines whose models were usable at the last check.
     private var usableEngines: Set<EngineID> = []
     private var defaultsObserver: NSObjectProtocol?
 
     public init(settings: AppSettings, models: ModelManaging, engines: EngineProviding,
-                pasteLast: GlobalShortcutRegistering, pasteLastAction: @escaping @MainActor () -> Void) {
+                pasteLast: GlobalShortcutRegistering, pasteLastAction: @escaping @MainActor () -> Void,
+                audioMessage: GlobalShortcutRegistering? = nil,
+                audioMessageAction: (@MainActor () -> Void)? = nil) {
         self.settings = settings
         self.models = models
         self.engines = engines
         self.pasteLast = pasteLast
         self.pasteLastAction = pasteLastAction
+        self.audioMessage = audioMessage
+        self.audioMessageAction = audioMessageAction
     }
 
-    /// Registers the paste-last shortcut, remembers which models are usable now and
+    /// Registers global dictation shortcuts, remembers which models are usable now and
     /// starts following settings. Call after the first `ModelManaging.refresh()`.
     public func start() {
         usableEngines = currentlyUsableEngines()
@@ -56,18 +64,32 @@ public final class ServiceWiring {
         pasteLast.unregister()
         appliedShortcut = nil
         isPasteLastRegistered = false
+        audioMessage?.unregister()
+        appliedAudioMessageShortcut = nil
+        isAudioMessageRegistered = false
     }
 
-    /// Re-registers the paste-last shortcut when its setting changed. Returns whether
-    /// the current shortcut is registered.
+    /// Re-registers dictation shortcuts when their settings changed. Returns whether
+    /// the paste-last shortcut is registered.
     @discardableResult
     public func applySettings() -> Bool {
         let shortcut = settings.pasteLastShortcut
-        guard shortcut != appliedShortcut else { return isPasteLastRegistered }
-        appliedShortcut = shortcut
-        isPasteLastRegistered = pasteLast.register(shortcut, action: pasteLastAction)
-        if !isPasteLastRegistered {
-            log.error("The paste-last shortcut was refused by the system (key code \(shortcut.keyCode), modifiers \(shortcut.modifiers.rawValue))")
+        if shortcut != appliedShortcut {
+            appliedShortcut = shortcut
+            isPasteLastRegistered = pasteLast.register(shortcut, action: pasteLastAction)
+            if !isPasteLastRegistered {
+                log.error("The paste-last shortcut was refused by the system (key code \(shortcut.keyCode), modifiers \(shortcut.modifiers.rawValue))")
+            }
+        }
+        if let audioMessage, let audioMessageAction {
+            let audioShortcut = settings.audioMessageShortcut
+            if audioShortcut != appliedAudioMessageShortcut {
+                appliedAudioMessageShortcut = audioShortcut
+                isAudioMessageRegistered = audioMessage.register(audioShortcut, action: audioMessageAction)
+                if !isAudioMessageRegistered {
+                    log.error("The audio-message shortcut was refused by the system (key code \(audioShortcut.keyCode), modifiers \(audioShortcut.modifiers.rawValue))")
+                }
+            }
         }
         return isPasteLastRegistered
     }

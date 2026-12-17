@@ -365,7 +365,8 @@ final class FlowBarController {
         measuringView.rootView = AnyView(AppRoot(model: model) {
             FlowBarContent(state: dictation.state, level: 0, remaining: dictation.handsFreeRemaining,
                            keySymbol: model.settings.dictationKey.symbol, showWhenIdle: true,
-                           isHovering: isHovering, isMeasuring: true, markedMoment: markedTime,
+                           isHovering: isHovering, outputMode: model.settings.dictationOutputMode,
+                           isMeasuring: true, markedMoment: markedTime,
                            microphoneSwitch: microphoneOn)
         })
         let size = measuringView.fittingSize
@@ -414,11 +415,13 @@ struct FlowBarView: View {
     @ObservedObject var presence: FlowBarPresence
     @AppStorage(SettingsKey.showFlowBarWhenIdle) private var showWhenIdle = true
     @AppStorage(SettingsKey.dictationKey) private var keyRaw = DictationKey.fn.rawValue
+    @AppStorage(SettingsKey.dictationOutputMode) private var outputModeRaw = DictationOutputMode.text.rawValue
 
     var body: some View {
         FlowBarContent(state: dictation.state, level: dictation.level, remaining: dictation.handsFreeRemaining,
                        keySymbol: (DictationKey(rawValue: keyRaw) ?? .fn).symbol,
                        showWhenIdle: showWhenIdle, isHovering: hover.isHovering,
+                       outputMode: DictationOutputMode(rawValue: outputModeRaw) ?? .text,
                        isPointerInside: hover.isPointerInside, isShown: presence.isShown,
                        onStart: { dictation.startHandsFree() },
                        onStop: { dictation.finish() },
@@ -465,6 +468,7 @@ struct FlowBarContent: View {
     let keySymbol: String
     let showWhenIdle: Bool
     let isHovering: Bool
+    var outputMode: DictationOutputMode = .text
     /// The pointer is over the idle pill but has not rested long enough to open it: the
     /// pill nudges larger and warmer at once.
     var isPointerInside = false
@@ -518,8 +522,8 @@ struct FlowBarContent: View {
             return "moment-\(markedMoment)"
         }
         switch state {
-        case .idle: return isHovering ? "hint" : "idle"
-        case let .recording(info): return "recording-\(info.mode.rawValue)-\(remaining == nil)"
+        case .idle: return isHovering ? "hint-\(outputMode.rawValue)" : "idle"
+        case let .recording(info): return "recording-\(info.mode.rawValue)-\(info.outputMode.rawValue)-\(remaining == nil)"
         case let .processing(isLoadingModel): return "processing-\(isLoadingModel)"
         case let .message(message): return "message-\(String(describing: message))"
         }
@@ -639,13 +643,13 @@ struct FlowBarContent: View {
         switch state {
         case .idle:
             HStack(spacing: 7) {
-                Image(systemName: "waveform")
+                Image(systemName: outputMode == .audioMessage ? "mic.fill" : "waveform")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(theme.flowBarAccent)
                     // The waveform breathes while the hint waits for a click.
                     .symbolEffect(.variableColor.iterative.dimInactiveLayers, options: .repeating,
                                   isActive: !reduceMotion && !isSnapshot && !isMeasuring)
-                Text(loc.t("flowbar.hint", keySymbol))
+                Text(loc.t(outputMode == .audioMessage ? "flowbar.hint.audioMessage" : "flowbar.hint", keySymbol))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(theme.flowBarForeground)
             }
@@ -654,6 +658,11 @@ struct FlowBarContent: View {
             HStack(spacing: 10) {
                 if info.mode == .handsFree {
                     circleButton("xmark", help: loc.t("flowbar.cancel"), filled: false, action: onCancel)
+                }
+                if info.outputMode == .audioMessage {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.flowBarAccent)
                 }
                 LevelBars(level: level)
                 if let remaining {

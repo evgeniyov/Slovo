@@ -2,6 +2,8 @@ import SlovoCore
 import SwiftUI
 
 struct DictionaryScreen: View {
+    var embedded = false
+
     enum Tab: Hashable {
         case all
         case terms
@@ -29,13 +31,28 @@ struct DictionaryScreen: View {
         let proposed = model.snapshot?.dictionarySuggestions ?? (input.history.isEmpty ? [] : suggestions)
         PanelScroll {
             VStack(alignment: .leading, spacing: 18) {
-                PageHeader(loc.t("sidebar.dictionary"), subtitle: loc.t("dictionary.subtitle")) {
-                    Button {
-                        draft = DictionaryDraft()
-                    } label: {
-                        Label(loc.t("common.addNew"), systemImage: "plus")
+                if embedded {
+                    HStack(alignment: .center, spacing: 12) {
+                        Text(loc.t("dictionary.subtitle"))
+                            .font(theme.pageSubtitleFont)
+                            .foregroundStyle(theme.textSecondary)
+                        Spacer(minLength: 12)
+                        Button {
+                            draft = DictionaryDraft()
+                        } label: {
+                            Label(loc.t("common.addNew"), systemImage: "plus")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
                     }
-                    .buttonStyle(PrimaryButtonStyle())
+                } else {
+                    PageHeader(loc.t("sidebar.dictionary"), subtitle: loc.t("dictionary.subtitle")) {
+                        Button {
+                            draft = DictionaryDraft()
+                        } label: {
+                            Label(loc.t("common.addNew"), systemImage: "plus")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                    }
                 }
 
                 if model.isBannerVisible(.dictionary) {

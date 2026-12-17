@@ -21,10 +21,13 @@ public struct HistoryEntry: Codable, Hashable, Sendable, Identifiable {
     /// Path relative to `AppDirectories.recordingsFolder`, such as
     /// `2026-09-15/<uuid>.wav`; nil when the audio was not kept or has been removed.
     public var audioFileName: String?
+    /// Whether this dictation was delivered as text or as an audio message clip.
+    public var outputMode: DictationOutputMode
 
     public init(id: UUID = UUID(), date: Date, text: String, rawText: String, engineID: EngineID,
                 languageMode: LanguageMode, appBundleID: String?, appName: String?, category: AppCategory,
-                duration: TimeInterval, wordCount: Int, fixesCount: Int, audioFileName: String?) {
+                duration: TimeInterval, wordCount: Int, fixesCount: Int, audioFileName: String?,
+                outputMode: DictationOutputMode = .text) {
         self.id = id
         self.date = date
         self.text = text
@@ -38,6 +41,30 @@ public struct HistoryEntry: Codable, Hashable, Sendable, Identifiable {
         self.wordCount = wordCount
         self.fixesCount = fixesCount
         self.audioFileName = audioFileName
+        self.outputMode = outputMode
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, date, text, rawText, engineID, languageMode, appBundleID, appName, category
+        case duration, wordCount, fixesCount, audioFileName, outputMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        date = try container.decode(Date.self, forKey: .date)
+        text = try container.decode(String.self, forKey: .text)
+        rawText = try container.decode(String.self, forKey: .rawText)
+        engineID = try container.decode(EngineID.self, forKey: .engineID)
+        languageMode = try container.decode(LanguageMode.self, forKey: .languageMode)
+        appBundleID = try container.decodeIfPresent(String.self, forKey: .appBundleID)
+        appName = try container.decodeIfPresent(String.self, forKey: .appName)
+        category = try container.decode(AppCategory.self, forKey: .category)
+        duration = try container.decode(TimeInterval.self, forKey: .duration)
+        wordCount = try container.decode(Int.self, forKey: .wordCount)
+        fixesCount = try container.decode(Int.self, forKey: .fixesCount)
+        audioFileName = try container.decodeIfPresent(String.self, forKey: .audioFileName)
+        outputMode = (try? container.decodeIfPresent(DictationOutputMode.self, forKey: .outputMode)) ?? .text
     }
 
     /// Words split on whitespace, the count history entries and insights use.

@@ -3,6 +3,7 @@ import Foundation
 /// Every speech engine the app can use. Raw values match the bench engine ids and
 /// are what history entries and settings store.
 public enum EngineID: String, CaseIterable, Codable, Sendable, Identifiable {
+    case gigaamV4 = "gigaam-v4-rnnt"
     case gigaamRNNT = "gigaam-v3-rnnt"
     case gigaamCTC = "gigaam-v3-ctc"
     case parakeet = "parakeet-v3"
@@ -16,15 +17,16 @@ public enum EngineID: String, CaseIterable, Codable, Sendable, Identifiable {
     public static let transcriptionEngines: [EngineID] = allCases.filter { !$0.isHelperOnly }
 
     /// Choices for Russian and mixed speech, recommended first.
-    public static let russianChoices: [EngineID] = [.gigaamRNNT, .gigaamCTC, .parakeet, .appleDictation]
+    public static let russianChoices: [EngineID] = [.gigaamV4, .gigaamRNNT, .gigaamCTC, .parakeet, .appleDictation]
     /// Choices for English speech, recommended first.
-    public static let englishChoices: [EngineID] = [.parakeet, .gigaamRNNT, .appleDictation]
+    public static let englishChoices: [EngineID] = [.parakeet, .gigaamV4, .gigaamRNNT, .appleDictation]
     /// Choices for meeting transcription, default first.
-    public static let meetingChoices: [EngineID] = [.gigaamCTC, .parakeet]
+    public static let meetingChoices: [EngineID] = [.gigaamCTC, .gigaamV4, .parakeet]
 
     /// Product names are the same in every interface language.
     public var displayName: String {
         switch self {
+        case .gigaamV4: return "GigaAM v4 RU+EN"
         case .gigaamRNNT: return "GigaAM v3 RNNT"
         case .gigaamCTC: return "GigaAM v3 CTC"
         case .parakeet: return "Parakeet v3"
@@ -38,10 +40,15 @@ public enum EngineID: String, CaseIterable, Codable, Sendable, Identifiable {
         false
     }
 
-    /// GigaAM knows only Russian and garbles English, so mixed dictation with it gets an
-    /// English helper.
+    /// GigaAM v3 knows only Russian and garbles English, so mixed dictation with it gets an
+    /// English helper. GigaAM v4 handles Russian and English natively.
     public var writesOnlyRussian: Bool {
         self == .gigaamRNNT || self == .gigaamCTC
+    }
+
+    /// True for GigaAM models that decode completed 20 s chunks while recording continues.
+    public var supportsIncrementalDecode: Bool {
+        self == .gigaamV4 || self == .gigaamRNNT || self == .gigaamCTC
     }
 
     /// False for Apple Dictation, whose language assets macOS manages.
@@ -52,6 +59,7 @@ public enum EngineID: String, CaseIterable, Codable, Sendable, Identifiable {
     /// The model folder relative to `ModelStore.root`, or nil when macOS manages the model.
     public var modelFolder: String? {
         switch self {
+        case .gigaamV4: return "gigaam-v4/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28"
         case .gigaamRNNT: return "gigaam-v3/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16"
         case .gigaamCTC: return "gigaam-v3/sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16"
         case .parakeet: return "parakeet-v3"

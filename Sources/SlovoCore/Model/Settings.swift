@@ -10,9 +10,13 @@ public enum SettingsKey {
     public static let escapeCancels = "dictation.escapeCancels"
     public static let maxHandsFreeSeconds = "dictation.maxHandsFreeSeconds"
     public static let pasteLastShortcut = "dictation.pasteLastShortcut"
+    /// `HotkeyShortcut` as JSON data: start or finish a one-off audio message recording.
+    public static let audioMessageShortcut = "dictation.audioMessageShortcut"
     /// Empty or missing means the system default input.
     public static let microphoneUID = "dictation.microphoneUID"
     public static let languageMode = "dictation.languageMode"
+    /// `DictationOutputMode`: paste recognized text or a recorded `.m4a` voice clip.
+    public static let dictationOutputMode = "dictation.outputMode"
 
     // Recognition
     public static let russianEngine = "recognition.engine.russian"
@@ -105,6 +109,7 @@ public struct AppSettings: @unchecked Sendable {
             SettingsKey.maxHandsFreeSeconds: 360.0,
             SettingsKey.microphoneUID: "",
             SettingsKey.languageMode: LanguageMode.mixed.rawValue,
+            SettingsKey.dictationOutputMode: DictationOutputMode.text.rawValue,
             SettingsKey.russianEngine: EngineID.gigaamRNNT.rawValue,
             SettingsKey.englishEngine: EngineID.parakeet.rawValue,
             SettingsKey.meetingEngine: EngineID.gigaamCTC.rawValue,
@@ -136,6 +141,9 @@ public struct AppSettings: @unchecked Sendable {
         ]
         for category in AppCategory.allCases {
             values[SettingsKey.style(for: category)] = category.defaultStyle.rawValue
+        }
+        if let shortcut = Self.encodedShortcut(.audioMessageDefault) {
+            values[SettingsKey.audioMessageShortcut] = shortcut
         }
         if let shortcut = Self.encodedShortcut(.markMomentDefault) {
             values[SettingsKey.highlightShortcut] = shortcut
@@ -208,6 +216,19 @@ public struct AppSettings: @unchecked Sendable {
         }
     }
 
+    public var audioMessageShortcut: HotkeyShortcut {
+        get {
+            guard let data = defaults.data(forKey: SettingsKey.audioMessageShortcut),
+                  let shortcut = try? JSONDecoder().decode(HotkeyShortcut.self, from: data) else {
+                return .audioMessageDefault
+            }
+            return shortcut
+        }
+        nonmutating set {
+            defaults.set(Self.encodedShortcut(newValue), forKey: SettingsKey.audioMessageShortcut)
+        }
+    }
+
     /// Nil means the system default input device.
     public var microphoneUID: String? {
         get {
@@ -220,6 +241,11 @@ public struct AppSettings: @unchecked Sendable {
     public var languageMode: LanguageMode {
         get { enumValue(SettingsKey.languageMode, default: .mixed) }
         nonmutating set { defaults.set(newValue.rawValue, forKey: SettingsKey.languageMode) }
+    }
+
+    public var dictationOutputMode: DictationOutputMode {
+        get { enumValue(SettingsKey.dictationOutputMode, default: .text) }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: SettingsKey.dictationOutputMode) }
     }
 
     public var russianEngine: EngineID {

@@ -69,6 +69,20 @@ final class DictationAudioTests: XCTestCase {
         XCTAssertEqual(loaded[1_234], samples[1_234], accuracy: 0.001)
     }
 
+    func testAudioMessageFileWritesReadableM4A() throws {
+        let samples = tone(count: 16_000, rate: 16_000)
+        let url = temporary.appendingPathComponent("2026-12-17/voice.m4a")
+        try AudioMessageFile.write(RecordedAudio(samples: samples), to: url)
+
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertGreaterThan((attributes[.size] as? Int) ?? 0, 100)
+
+        let decoded = try AudioLoader.samples(from: url)
+        XCTAssertGreaterThan(decoded.count, 14_000)
+        let player = try AVAudioPlayer(contentsOf: url)
+        XCTAssertEqual(player.duration, 1.0, accuracy: 0.15)
+    }
+
     func testReadsFloatAndTwentyFourBitStereoFilesWrittenByAVFoundation() throws {
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         for (bits, isFloat) in [(32, true), (24, false)] {

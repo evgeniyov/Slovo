@@ -493,7 +493,7 @@ extension HotkeyShortcut {
 
     private static func keyName(for keyCode: UInt32) -> String {
         // ANSI key codes of the letters the choices use; others show their number.
-        let names: [UInt32: String] = [9: "V", 11: "B", 35: "P", 45: "N", 46: "M", 16: "Y", 32: "U"]
+        let names: [UInt32: String] = [0: "A", 9: "V", 11: "B", 35: "P", 45: "N", 46: "M", 16: "Y", 32: "U"]
         return names[keyCode] ?? "#\(keyCode)"
     }
 }

@@ -2,6 +2,8 @@ import SlovoCore
 import SwiftUI
 
 struct SnippetsScreen: View {
+    var embedded = false
+
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
@@ -15,13 +17,28 @@ struct SnippetsScreen: View {
             .sorted { $0.updatedAt > $1.updatedAt }
         PanelScroll {
             VStack(alignment: .leading, spacing: 18) {
-                PageHeader(loc.t("sidebar.snippets"), subtitle: loc.t("snippets.subtitle")) {
-                    Button {
-                        draft = SnippetDraft()
-                    } label: {
-                        Label(loc.t("common.addNew"), systemImage: "plus")
+                if embedded {
+                    HStack(alignment: .center, spacing: 12) {
+                        Text(loc.t("snippets.subtitle"))
+                            .font(theme.pageSubtitleFont)
+                            .foregroundStyle(theme.textSecondary)
+                        Spacer(minLength: 12)
+                        Button {
+                            draft = SnippetDraft()
+                        } label: {
+                            Label(loc.t("common.addNew"), systemImage: "plus")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
                     }
-                    .buttonStyle(PrimaryButtonStyle())
+                } else {
+                    PageHeader(loc.t("sidebar.snippets"), subtitle: loc.t("snippets.subtitle")) {
+                        Button {
+                            draft = SnippetDraft()
+                        } label: {
+                            Label(loc.t("common.addNew"), systemImage: "plus")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                    }
                 }
 
                 if model.isBannerVisible(.snippets) {
