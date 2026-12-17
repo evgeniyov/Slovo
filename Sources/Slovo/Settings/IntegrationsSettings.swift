@@ -2,9 +2,9 @@ import AppKit
 import SlovoCore
 import SwiftUI
 
-/// Settings → Integrations: Claude's access to meetings, reading and writing switched
-/// separately, the registration snippets for Claude Code and the Claude app, and a check
-/// that the server answers.
+/// Models & System → Integrations: universal local MCP server access for any AI assistant
+/// (Cursor, Codex, Claude, VS Code, or custom MCP clients), with separate read/write
+/// permissions, one-click config snippets, and a live server check.
 struct IntegrationsSettings: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
@@ -12,6 +12,7 @@ struct IntegrationsSettings: View {
     @AppStorage(SettingsKey.mcpEnabled) private var accessEnabled = false
     @AppStorage(SettingsKey.mcpMaxAgeDays) private var maxAgeDays = 0
     @AppStorage(SettingsKey.mcpWriteEnabled) private var writeEnabled = false
+    @State private var selectedClient: MCPClient = .universal
 
     var body: some View {
         let path = model.executablePath
@@ -30,8 +31,6 @@ struct IntegrationsSettings: View {
                                                    set: { maxAgeDays = $0 }))
                 }
                 RowDivider()
-                // Writing is its own decision: reading meetings and changing them are not
-                // the same thing to grant.
                 SettingsRow(loc.t("settings.integrations.write"), detail: loc.t("settings.integrations.write.detail")) {
                     ThemedToggle(isOn: $writeEnabled)
                 }
@@ -43,28 +42,19 @@ struct IntegrationsSettings: View {
                         InlineNotice(symbol: "exclamationmark.triangle", text: loc.t("settings.integrations.notInApplications"))
                             .padding(.top, 12)
                     }
-                    ClientRow(title: "Claude Code", detail: loc.t("settings.integrations.claudeCode.detail"),
-                              isRegistered: registration?.claudeCode,
-                              registeredText: loc.t("settings.integrations.status.claudeCode.added"),
-                              missingText: loc.t("settings.integrations.status.claudeCode.missing"),
-                              snippet: ClaudeIntegration.claudeCodeCommand(executablePath: path),
-                              displayedSnippet: ClaudeIntegration.claudeCodeCommandForDisplay(executablePath: path)) {
-                        EmptyView()
+
+                    WrapLayout(spacing: 6, lineSpacing: 6) {
+                        clientChip(.universal, title: loc.t("settings.integrations.client.universal"))
+                        clientChip(.cursor, title: "Cursor")
+                        clientChip(.codex, title: "Codex")
+                        clientChip(.claudeCode, title: "Claude Code")
+                        clientChip(.claudeDesktop, title: loc.t("settings.integrations.claudeApp"))
+                        clientChip(.vscode, title: "VS Code")
                     }
-                    RowDivider()
-                    ClientRow(title: loc.t("settings.integrations.claudeApp"), detail: loc.t("settings.integrations.claudeApp.detail"),
-                              isRegistered: registration?.claudeApp,
-                              registeredText: loc.t("settings.integrations.status.claudeApp.added"),
-                              missingText: loc.t("settings.integrations.status.claudeApp.missing"),
-                              snippet: ClaudeIntegration.claudeAppSnippet(executablePath: path)) {
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([ClaudeIntegration.claudeAppConfigURL])
-                        } label: {
-                            Label(loc.t("settings.integrations.showConfig"), systemImage: "folder")
-                        }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .disabled(model.snapshot == nil && !ClaudeIntegration.claudeAppConfigExists)
-                    }
+                    .padding(.top, 12)
+
+                    clientCard(for: selectedClient, path: path, registration: registration)
+
                     RowDivider()
                     checkRow
                 }
@@ -76,6 +66,102 @@ struct IntegrationsSettings: View {
             }
         }
         .onAppear { model.refreshClaudeRegistration() }
+    }
+
+    private func clientChip(_ client: MCPClient, title: String) -> some View {
+        let selected = selectedClient == client
+        return Button {
+            selectedClient = client
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? theme.primaryButtonText : theme.textPrimary)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(selected ? theme.primaryButtonBackground : theme.secondaryButtonBackground,
+                            in: RoundedRectangle(cornerRadius: theme.rowCornerRadius))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func clientCard(for client: MCPClient, path: String, registration: ClaudeRegistration?) -> some View {
+        switch client {
+        case .universal:
+            ClientRow(title: loc.t("settings.integrations.client.universal"),
+                      detail: loc.t("settings.integrations.client.universal.detail"),
+                      isRegistered: nil,
+                      showsStatus: false,
+                      registeredText: "",
+                      missingText: "",
+                      snippet: ClaudeIntegration.universalJSONSnippet(executablePath: path)) {
+                EmptyView()
+            }
+        case .cursor:
+            ClientRow(title: "Cursor",
+                      detail: loc.t("settings.integrations.client.cursor.detail"),
+                      isRegistered: registration?.cursor,
+                      showsStatus: true,
+                      registeredText: loc.t("settings.integrations.status.cursor.added"),
+                      missingText: loc.t("settings.integrations.status.cursor.missing"),
+                      snippet: ClaudeIntegration.universalJSONSnippet(executablePath: path)) {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([ClaudeIntegration.cursorConfigURL])
+                } label: {
+                    Label(loc.t("settings.integrations.showConfig"), systemImage: "folder")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(model.snapshot == nil && !ClaudeIntegration.cursorConfigExists)
+            }
+        case .codex:
+            ClientRow(title: "Codex",
+                      detail: loc.t("settings.integrations.claudeCode.detail"),
+                      isRegistered: nil,
+                      showsStatus: false,
+                      registeredText: "",
+                      missingText: "",
+                      snippet: ClaudeIntegration.codexCommand(executablePath: path),
+                      displayedSnippet: ClaudeIntegration.codexCommandForDisplay(executablePath: path)) {
+                EmptyView()
+            }
+        case .claudeCode:
+            ClientRow(title: "Claude Code",
+                      detail: loc.t("settings.integrations.claudeCode.detail"),
+                      isRegistered: registration?.claudeCode,
+                      showsStatus: true,
+                      registeredText: loc.t("settings.integrations.status.claudeCode.added"),
+                      missingText: loc.t("settings.integrations.status.claudeCode.missing"),
+                      snippet: ClaudeIntegration.claudeCodeCommand(executablePath: path),
+                      displayedSnippet: ClaudeIntegration.claudeCodeCommandForDisplay(executablePath: path)) {
+                EmptyView()
+            }
+        case .claudeDesktop:
+            ClientRow(title: loc.t("settings.integrations.claudeApp"),
+                      detail: loc.t("settings.integrations.claudeApp.detail"),
+                      isRegistered: registration?.claudeApp,
+                      showsStatus: true,
+                      registeredText: loc.t("settings.integrations.status.claudeApp.added"),
+                      missingText: loc.t("settings.integrations.status.claudeApp.missing"),
+                      snippet: ClaudeIntegration.claudeAppSnippet(executablePath: path)) {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([ClaudeIntegration.claudeAppConfigURL])
+                } label: {
+                    Label(loc.t("settings.integrations.showConfig"), systemImage: "folder")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(model.snapshot == nil && !ClaudeIntegration.claudeAppConfigExists)
+            }
+        case .vscode:
+            ClientRow(title: "VS Code",
+                      detail: loc.t("settings.integrations.client.vscode.detail"),
+                      isRegistered: nil,
+                      showsStatus: false,
+                      registeredText: "",
+                      missingText: "",
+                      snippet: ClaudeIntegration.vsCodeSnippet(executablePath: path)) {
+                EmptyView()
+            }
+        }
     }
 
     private var introCard: some View {
@@ -149,7 +235,7 @@ struct IntegrationsSettings: View {
     }
 }
 
-/// One Claude client: whether Slovo is registered, what to do, and the text to copy.
+/// One MCP client preset: optional registration badge, instructions, and copyable config.
 private struct ClientRow<Actions: View>: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
@@ -157,13 +243,11 @@ private struct ClientRow<Actions: View>: View {
     @State private var justCopied = false
     let title: String
     let detail: String
-    /// Nil while the configuration files have not been read yet.
     let isRegistered: Bool?
+    let showsStatus: Bool
     let registeredText: String
     let missingText: String
-    /// What Copy puts on the pasteboard.
     let snippet: String
-    /// What the row shows, when it differs from the copied text.
     var displayedSnippet: String?
     @ViewBuilder let actions: () -> Actions
 
@@ -175,13 +259,15 @@ private struct ClientRow<Actions: View>: View {
                         .font(theme.bodyMediumFont)
                         .foregroundStyle(theme.textPrimary)
                     Spacer(minLength: 8)
-                    switch isRegistered {
-                    case .some(true):
-                        StatusBadge(text: registeredText, tone: .success)
-                    case .some(false):
-                        StatusBadge(text: missingText, tone: .neutral)
-                    case .none:
-                        StatusBadge(text: loc.t("engine.status.checking"), tone: .neutral)
+                    if showsStatus {
+                        switch isRegistered {
+                        case .some(true):
+                            StatusBadge(text: registeredText, tone: .success)
+                        case .some(false):
+                            StatusBadge(text: missingText, tone: .neutral)
+                        case .none:
+                            StatusBadge(text: loc.t("engine.status.checking"), tone: .neutral)
+                        }
                     }
                 }
                 Text(detail)

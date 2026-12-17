@@ -18,13 +18,13 @@ public struct LiveModelDownloader: ModelDownloading {
     public init() {}
 
     public func download(_ id: EngineID, modelsRoot: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        if let variant = id.gigaAMVariant {
+            try await downloadGigaAM(variant, id: id, modelsRoot: modelsRoot, progress: progress)
+            return
+        }
         switch id {
-        case .gigaamV4:
-            try await downloadGigaAM(.transducerV4, id: id, modelsRoot: modelsRoot, progress: progress)
-        case .gigaamRNNT:
-            try await downloadGigaAM(.transducer, id: id, modelsRoot: modelsRoot, progress: progress)
-        case .gigaamCTC:
-            try await downloadGigaAM(.ctc, id: id, modelsRoot: modelsRoot, progress: progress)
+        case .gigaamV4, .gigaamRNNT, .gigaamCTC:
+            return
         case .parakeet:
             guard let folder = id.modelFolder else { return }
             try await ParakeetEngine.downloadModels(to: modelsRoot.appendingPathComponent(folder, isDirectory: true),

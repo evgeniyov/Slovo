@@ -1,3 +1,4 @@
+import SlovoCore
 import SwiftUI
 
 /// Every colour, radius and type style the interface uses. Views read the theme from
@@ -179,22 +180,22 @@ struct Theme: Equatable {
     // Dark values keep WCAG AA for text on the panel: primary 13.9:1, secondary 6.1:1,
     // accent text 6.6:1, secondary accent 6.3:1, warning 7.9:1.
     static let dark = Theme(
-        windowBackground: Color(hex: 0x1B1A18),
-        sidebarBackground: Color(hex: 0x1B1A18),
-        panelBackground: Color(hex: 0x232220),
-        panelBorder: Color(hex: 0x34322E),
-        divider: Color(hex: 0x2E2C29),
-        fieldBackground: Color(hex: 0x1B1A18),
+        windowBackground: Color(hex: 0x141413),
+        sidebarBackground: Color(hex: 0x141413),
+        panelBackground: Color(hex: 0x1E1D1B),
+        panelBorder: Color(hex: 0x2E2C29),
+        divider: Color(hex: 0x292724),
+        fieldBackground: Color(hex: 0x171615),
         sidebarSelection: Color(hex: 0xE07A54, opacity: 0.18),
-        rowHover: Color(hex: 0x2A2926),
-        insetBackground: Color(hex: 0x1D1C1A),
-        shadow: Color(hex: 0x000000, opacity: 0.40),
-        textPrimary: Color(hex: 0xEEEAE3),
-        textSecondary: Color(hex: 0xA39E94),
+        rowHover: Color(hex: 0x262522),
+        insetBackground: Color(hex: 0x252320),
+        shadow: Color(hex: 0x000000, opacity: 0.45),
+        textPrimary: Color(hex: 0xF1EDE6),
+        textSecondary: Color(hex: 0x9F9A90),
         primaryButtonBackground: Color(hex: 0xE07A54),
         primaryButtonText: Color(hex: 0x161514),
-        secondaryButtonBackground: Color(hex: 0x34322E),
-        secondaryButtonText: Color(hex: 0xEEEAE3),
+        secondaryButtonBackground: Color(hex: 0x2C2A27),
+        secondaryButtonText: Color(hex: 0xF1EDE6),
         accent: Color(hex: 0xE07A54),
         accentText: Color(hex: 0xF29B78),
         accentSoft: Color(hex: 0xE07A54, opacity: 0.18),
@@ -222,7 +223,7 @@ struct Theme: Equatable {
         warningSoft: Color(hex: 0xE9A94B, opacity: 0.14),
         destructive: Color(hex: 0xF97066),
         destructiveSoft: Color(hex: 0xF97066, opacity: 0.14),
-        calendarEmpty: Color(hex: 0x2F2D2A),
+        calendarEmpty: Color(hex: 0x2C2A27),
         calendarLevels: [Color(hex: 0x4D2C21), Color(hex: 0x7A402D), Color(hex: 0xB0593B), Color(hex: 0xE07A54)],
         secondaryAccent: Color(hex: 0x5EC4D6),
         toggleKnob: Color(hex: 0xF4F1EC),
@@ -246,17 +247,32 @@ extension EnvironmentValues {
     }
 }
 
-/// Injects the theme matching the current colour scheme; wrap every root view in it.
+/// Injects the theme matching the chosen appearance (or system colour scheme); wrap every root view in it.
 struct ThemedRoot<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isSnapshot) private var isSnapshot
+    @AppStorage(SettingsKey.appearance) private var appearanceRaw = AppAppearance.system.rawValue
     private let content: Content
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
+    private var effectiveScheme: ColorScheme {
+        if isSnapshot {
+            return colorScheme
+        }
+        switch AppAppearance(rawValue: appearanceRaw) ?? .system {
+        case .system: return colorScheme
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
     var body: some View {
-        content.environment(\.theme, Theme.resolve(colorScheme))
+        content
+            .environment(\.theme, Theme.resolve(effectiveScheme))
+            .preferredColorScheme(isSnapshot ? nil : (AppAppearance(rawValue: appearanceRaw) == .light ? .light : (AppAppearance(rawValue: appearanceRaw) == .dark ? .dark : nil)))
     }
 }
 

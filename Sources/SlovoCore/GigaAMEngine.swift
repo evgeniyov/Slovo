@@ -269,14 +269,31 @@ final class GigaAMRecordingSession {
     }
 }
 
-// Internal rather than private: ModelManager checks downloads against the same table.
+// Internal rather than private: EngineID, ModelManager, ModelDownloader and EngineManager
+// read the single variant table instead of repeating per-variant switches.
 extension GigaAMEngine.Variant {
+    var parentFolder: String {
+        switch self {
+        case .transducer, .ctc: return "gigaam-v3"
+        case .transducerV4: return "gigaam-v4"
+        }
+    }
+
     var folderName: String {
         switch self {
         case .transducer: return "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16"
         case .ctc: return "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16"
         case .transducerV4: return "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28"
         }
+    }
+
+    var modelFolder: String {
+        "\(parentFolder)/\(folderName)"
+    }
+
+    /// Exact sum of the release files in bytes.
+    var totalBytes: Int64 {
+        files.reduce(into: Int64(0)) { $0 += Int64($1.size) }
     }
 
     /// Every file the recognizer reads, with its size in bytes in the release `folderName` names.

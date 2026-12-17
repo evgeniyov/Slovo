@@ -222,6 +222,27 @@ private struct Sidebar: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
+    @AppStorage(SettingsKey.appearance) private var appearanceRaw = AppAppearance.system.rawValue
+
+    private var appearance: AppAppearance {
+        AppAppearance(rawValue: appearanceRaw) ?? .system
+    }
+
+    private var appearanceSymbol: String {
+        switch appearance {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+
+    private func cycleAppearance() {
+        switch appearance {
+        case .system: appearanceRaw = AppAppearance.light.rawValue
+        case .light: appearanceRaw = AppAppearance.dark.rawValue
+        case .dark: appearanceRaw = AppAppearance.system.rawValue
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -244,18 +265,23 @@ private struct Sidebar: View {
             Spacer(minLength: 12)
             ReadinessCard()
                 .padding(.bottom, 8)
-            MenuButton(entries: {
-                [
-                    .action(loc.t("help.shortcuts")) { model.showShortcuts() },
-                    .action(loc.t("help.troubleshooting")) { model.showTroubleshooting() },
-                    .separator,
-                    .action(loc.t("help.openModels")) { model.openModelsFolder() },
-                    .action(loc.t("help.openLogs")) { model.openLogs() },
-                    .separator,
-                    .action(loc.t("help.showOnboarding")) { model.showOnboarding() }
-                ]
-            }) {
-                SidebarRowLabel(title: loc.t("sidebar.help"), symbol: "questionmark.circle", badge: nil, isSelected: false)
+            HStack(spacing: 4) {
+                MenuButton(entries: {
+                    [
+                        .action(loc.t("help.shortcuts")) { model.showShortcuts() },
+                        .action(loc.t("help.troubleshooting")) { model.showTroubleshooting() },
+                        .separator,
+                        .action(loc.t("help.openModels")) { model.openModelsFolder() },
+                        .action(loc.t("help.openLogs")) { model.openLogs() },
+                        .separator,
+                        .action(loc.t("help.showOnboarding")) { model.showOnboarding() }
+                    ]
+                }) {
+                    SidebarRowLabel(title: loc.t("sidebar.help"), symbol: "questionmark.circle", badge: nil, isSelected: false)
+                }
+                IconButton(symbol: appearanceSymbol, help: loc.t("settings.system.theme")) {
+                    cycleAppearance()
+                }
             }
         }
         .padding(.horizontal, 10)

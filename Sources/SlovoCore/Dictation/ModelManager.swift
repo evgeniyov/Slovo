@@ -113,12 +113,11 @@ public final class ModelManager: ObservableObject, ModelManaging {
 
     /// Approximate download size shown next to "Not downloaded".
     nonisolated public static func downloadBytes(for id: EngineID) -> Int64 {
+        if let variant = id.gigaAMVariant {
+            return variant.totalBytes
+        }
         switch id {
-        // Sizes of the extracted sherpa-onnx release folders; the bzip2 archives are only
-        // a little smaller because int8 weights compress poorly.
-        case .gigaamV4: return 247_400_000
-        case .gigaamRNNT: return 232_300_000
-        case .gigaamCTC: return 225_300_000
+        case .gigaamV4, .gigaamRNNT, .gigaamCTC: return 0
         // The int8 Core ML files and vocabulary FluidAudio fetches for Parakeet TDT 0.6B v3.
         case .parakeet: return 482_300_000
         case .appleDictation: return 0
@@ -210,13 +209,12 @@ public final class ModelManager: ObservableObject, ModelManaging {
         guard let folder = id.modelFolder.map({ modelsRoot.appendingPathComponent($0, isDirectory: true) }) else {
             return .unknown
         }
+        if let variant = id.gigaAMVariant {
+            return gigaAMStatus(of: id, folder: folder, files: variant.files)
+        }
         switch id {
-        case .gigaamV4:
-            return gigaAMStatus(of: id, folder: folder, files: GigaAMEngine.Variant.transducerV4.files)
-        case .gigaamRNNT:
-            return gigaAMStatus(of: id, folder: folder, files: GigaAMEngine.Variant.transducer.files)
-        case .gigaamCTC:
-            return gigaAMStatus(of: id, folder: folder, files: GigaAMEngine.Variant.ctc.files)
+        case .gigaamV4, .gigaamRNNT, .gigaamCTC:
+            return .unknown
         case .parakeet:
             if ParakeetEngine.modelFilesComplete(in: folder) {
                 return .ready(diskBytes: folderSize(folder))

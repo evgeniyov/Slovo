@@ -26,15 +26,19 @@ struct HomeScreen: View {
         PanelScroll {
             HomeStack {
                 HStack(alignment: .center, spacing: 12) {
-                    HStack(spacing: 10) {
-                        Text(loc.t("home.greeting", model.firstName))
-                        KeycapBadge(symbol: keySymbol, size: 17)
-                        Text(loc.t("home.greetingSuffix"))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(loc.t("sidebar.home"))
+                            .font(theme.pageTitleFont)
+                            .foregroundStyle(theme.textPrimary)
+                        HStack(spacing: 6) {
+                            Text(loc.t("home.greeting", model.firstName))
+                            KeycapBadge(symbol: keySymbol, size: 11)
+                            Text(loc.t("home.greetingSuffix"))
+                        }
+                        .font(theme.captionFont)
+                        .foregroundStyle(theme.textSecondary)
+                        .lineLimit(1)
                     }
-                    .font(theme.pageTitleFont)
-                    .foregroundStyle(theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
 
                     Spacer(minLength: 12)
 
@@ -56,7 +60,9 @@ struct HomeScreen: View {
 
                     QuickTryCard(dictation: model.dictation, meetingRecorder: model.meetingRecorder, keySymbol: keySymbol)
 
-                    StatsCard(insights: insights)
+                    CompactStatsStrip(insights: insights) {
+                        model.homeTab = .insights
+                    }
 
                     if hasHistory {
                         HStack(alignment: .center, spacing: 10) {
@@ -191,56 +197,57 @@ private struct HomeStack<Content: View>: View {
     }
 }
 
-private struct StatsCard: View {
+/// Single-line clickable summary bar that replaces the oversized 3-column hero stats card;
+/// clicking jumps straight to the Insights tab.
+private struct CompactStatsStrip: View {
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
     let insights: Insights
+    let onOpenInsights: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            StatColumn(title: loc.t("home.stats.totalWords"), value: loc.number(insights.totalWords),
-                       caption: loc.plural("plural.dictations", insights.dictationCount))
-            divider
-            StatColumn(title: loc.t("home.stats.wpm"), value: loc.number(Int(insights.wordsPerMinute.rounded())),
-                       caption: loc.t("home.stats.wpm.caption"))
-            divider
-            StatColumn(title: loc.t("home.stats.streak"), value: loc.number(insights.currentStreak),
-                       caption: loc.t("home.stats.longest", loc.plural("plural.days", insights.longestStreak)))
+        Button(action: onOpenInsights) {
+            HStack(spacing: 16) {
+                metric(label: loc.t("home.stats.totalWords"),
+                       value: loc.number(insights.totalWords),
+                       detail: loc.plural("plural.dictations", insights.dictationCount))
+                dot
+                metric(label: loc.t("home.stats.wpm"),
+                       value: loc.number(Int(insights.wordsPerMinute.rounded())),
+                       detail: loc.t("home.stats.wpm.caption"))
+                dot
+                metric(label: loc.t("home.stats.streak"),
+                       value: loc.number(insights.currentStreak),
+                       detail: loc.t("home.stats.longest", loc.plural("plural.days", insights.longestStreak)))
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(theme.insetBackground, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.panelBorder, lineWidth: 1))
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity)
-        .background(theme.panelBackground, in: RoundedRectangle(cornerRadius: theme.cardCornerRadius))
-        .overlay(RoundedRectangle(cornerRadius: theme.cardCornerRadius).strokeBorder(theme.panelBorder, lineWidth: 1))
+        .buttonStyle(.plain)
     }
 
-    private var divider: some View {
-        Rectangle().fill(theme.divider).frame(width: 1, height: 64)
+    private var dot: some View {
+        Rectangle().fill(theme.divider).frame(width: 1, height: 14)
     }
-}
 
-private struct StatColumn: View {
-    @Environment(\.theme) private var theme
-    let title: String
-    let value: String
-    let caption: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(theme.captionMediumFont)
-                .foregroundStyle(theme.textSecondary)
+    private func metric(label: String, value: String, detail: String) -> some View {
+        HStack(spacing: 6) {
             Text(value)
-                .font(theme.statNumberFont)
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
                 .foregroundStyle(theme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(caption)
+            Text(label)
                 .font(theme.captionFont)
                 .foregroundStyle(theme.textSecondary)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(detail)
     }
 }
 

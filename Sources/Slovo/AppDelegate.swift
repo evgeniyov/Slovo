@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         let model = AppModel.live(localizer: localizer)
         self.model = model
+        applyAppearance()
         model.showMainWindow = { [weak self] in self?.showMainWindow() }
         model.showOnboardingWindow = { [weak self] step in self?.showOnboarding(from: step) }
 
@@ -54,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateDockPolicy()
+                self?.applyAppearance()
             }
         }
 
@@ -95,6 +97,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model?.prepareForTermination()
+    }
+
+    private func applyAppearance() {
+        guard let model else { return }
+        switch model.settings.appearance {
+        case .system:
+            NSApp.appearance = nil
+        case .light:
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 
     func showMainWindow() {

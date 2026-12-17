@@ -2,10 +2,23 @@ import Darwin
 import Foundation
 import SlovoCore
 
-/// Whether Slovo appears in Claude's configuration files.
+/// Supported MCP client presets shown in Models & System → Integrations.
+enum MCPClient: String, CaseIterable, Identifiable, Hashable {
+    case universal
+    case cursor
+    case codex
+    case claudeCode
+    case claudeDesktop
+    case vscode
+
+    var id: String { rawValue }
+}
+
+/// Whether Slovo appears in known local MCP client configuration files.
 struct ClaudeRegistration: Equatable, Sendable {
     var claudeCode: Bool
     var claudeApp: Bool
+    var cursor: Bool = false
 }
 
 /// Registration snippets for Claude Code and the Claude app, and read-only detection of
@@ -50,6 +63,52 @@ enum ClaudeIntegration {
         """
     }
 
+    /// Full `mcpServers` JSON block compatible with any standard MCP client.
+    static func universalJSONSnippet(executablePath: String) -> String {
+        """
+        {
+          "mcpServers": {
+            "\(serverName)": {
+              "command": \(jsonQuoted(executablePath)),
+              "args": ["--mcp"]
+            }
+          }
+        }
+        """
+    }
+
+    /// `codex mcp add` command for OpenAI Codex CLI.
+    static func codexCommand(executablePath: String) -> String {
+        "codex mcp add \(serverName) -- \(shellQuoted(executablePath)) --mcp"
+    }
+
+    static func codexCommandForDisplay(executablePath: String) -> String {
+        "codex mcp add \(serverName) -- \\\n  \(shellQuoted(executablePath)) --mcp"
+    }
+
+    /// VS Code MCP server entry for `mcp.json`.
+    static func vsCodeSnippet(executablePath: String) -> String {
+        """
+        {
+          "servers": {
+            "\(serverName)": {
+              "type": "stdio",
+              "command": \(jsonQuoted(executablePath)),
+              "args": ["--mcp"]
+            }
+          }
+        }
+        """
+    }
+
+    static var cursorConfigURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cursor/mcp.json")
+    }
+
+    static var cursorConfigExists: Bool {
+        FileManager.default.fileExists(atPath: cursorConfigURL.path)
+    }
+
     static var claudeCodeConfigURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
     }
@@ -63,14 +122,16 @@ enum ClaudeIntegration {
         FileManager.default.fileExists(atPath: claudeAppConfigURL.path)
     }
 
-    /// Reads both files away from the main actor and keeps only whether each lists a
+    /// Reads known config files away from the main actor and keeps only whether each lists a
     /// `slovo` server. Missing or unreadable files count as not registered.
     static func detectRegistration() async -> ClaudeRegistration {
         let codeURL = claudeCodeConfigURL
         let appURL = claudeAppConfigURL
+        let cursorURL = cursorConfigURL
         return await Task.detached(priority: .utility) {
             ClaudeRegistration(claudeCode: readJSON(codeURL).map(claudeCodeConfigListsSlovo) ?? false,
-                               claudeApp: readJSON(appURL).map(claudeAppConfigListsSlovo) ?? false)
+                               claudeApp: readJSON(appURL).map(claudeAppConfigListsSlovo) ?? false,
+                               cursor: readJSON(cursorURL).map(claudeAppConfigListsSlovo) ?? false)
         }.value
     }
 

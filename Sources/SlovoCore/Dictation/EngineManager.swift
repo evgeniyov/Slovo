@@ -244,15 +244,13 @@ public final class EngineManager: ObservableObject, LanguageEngineProviding {
 
     private static func bundledEngine(_ id: EngineID, languageMode: LanguageMode,
                                       modelsRoot: URL) throws -> any TranscriptionEngine {
-        let gigaAM = modelsRoot.appendingPathComponent("gigaam-v3", isDirectory: true)
+        if let variant = id.gigaAMVariant {
+            return GigaAMEngine(id: id.rawValue, variant: variant,
+                                modelsDirectory: modelsRoot.appendingPathComponent(variant.parentFolder, isDirectory: true))
+        }
         switch id {
-        case .gigaamV4:
-            return GigaAMEngine(id: id.rawValue, variant: .transducerV4,
-                                modelsDirectory: modelsRoot.appendingPathComponent("gigaam-v4", isDirectory: true))
-        case .gigaamRNNT:
-            return GigaAMEngine(id: id.rawValue, variant: .transducer, modelsDirectory: gigaAM)
-        case .gigaamCTC:
-            return GigaAMEngine(id: id.rawValue, variant: .ctc, modelsDirectory: gigaAM)
+        case .gigaamV4, .gigaamRNNT, .gigaamCTC:
+            preconditionFailure("Handled by gigaAMVariant")
         case .parakeet:
             // Downloads happen only from the Download button, never while loading.
             return ParakeetEngine(id: id.rawValue,

@@ -46,9 +46,19 @@ public enum EngineID: String, CaseIterable, Codable, Sendable, Identifiable {
         self == .gigaamRNNT || self == .gigaamCTC
     }
 
+    /// The GigaAM sherpa-onnx variant behind this engine, or nil for non-GigaAM engines.
+    public var gigaAMVariant: GigaAMEngine.Variant? {
+        switch self {
+        case .gigaamV4: return .transducerV4
+        case .gigaamRNNT: return .transducer
+        case .gigaamCTC: return .ctc
+        case .parakeet, .appleDictation, .whisperTurbo: return nil
+        }
+    }
+
     /// True for GigaAM models that decode completed 20 s chunks while recording continues.
     public var supportsIncrementalDecode: Bool {
-        self == .gigaamV4 || self == .gigaamRNNT || self == .gigaamCTC
+        gigaAMVariant != nil
     }
 
     /// False for Apple Dictation, whose language assets macOS manages.
@@ -58,10 +68,11 @@ public enum EngineID: String, CaseIterable, Codable, Sendable, Identifiable {
 
     /// The model folder relative to `ModelStore.root`, or nil when macOS manages the model.
     public var modelFolder: String? {
+        if let variant = gigaAMVariant {
+            return variant.modelFolder
+        }
         switch self {
-        case .gigaamV4: return "gigaam-v4/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28"
-        case .gigaamRNNT: return "gigaam-v3/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16"
-        case .gigaamCTC: return "gigaam-v3/sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16"
+        case .gigaamV4, .gigaamRNNT, .gigaamCTC: return nil
         case .parakeet: return "parakeet-v3"
         case .appleDictation: return nil
         case .whisperTurbo: return "whisper-v3-turbo"

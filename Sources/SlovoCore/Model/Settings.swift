@@ -29,6 +29,7 @@ public enum SettingsKey {
     public static let idleUnloadMinutes = "recognition.idleUnloadMinutes"
 
     // System
+    public static let appearance = "system.appearance"
     public static let showFlowBarWhenIdle = "system.showFlowBarWhenIdle"
     public static let soundsEnabled = "system.soundsEnabled"
     public static let showInDock = "system.showInDock"
@@ -116,6 +117,7 @@ public struct AppSettings: @unchecked Sendable {
             SettingsKey.englishHelper: EnglishHelperChoice.auto.rawValue,
             SettingsKey.accurateMixedDictation: false,
             SettingsKey.idleUnloadMinutes: EngineIdleTimeout.minutes15.rawValue,
+            SettingsKey.appearance: AppAppearance.system.rawValue,
             SettingsKey.showFlowBarWhenIdle: true,
             SettingsKey.soundsEnabled: true,
             SettingsKey.showInDock: true,
@@ -284,6 +286,11 @@ public struct AppSettings: @unchecked Sendable {
     public var showFlowBarWhenIdle: Bool {
         get { bool(SettingsKey.showFlowBarWhenIdle, default: true) }
         nonmutating set { defaults.set(newValue, forKey: SettingsKey.showFlowBarWhenIdle) }
+    }
+
+    public var appearance: AppAppearance {
+        get { enumValue(SettingsKey.appearance, default: .system) }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: SettingsKey.appearance) }
     }
 
     public var soundsEnabled: Bool {
@@ -484,4 +491,13 @@ public struct AppSettings: @unchecked Sendable {
     private func enumValue<T: RawRepresentable>(_ key: String, default value: T) -> T where T.RawValue == String {
         defaults.string(forKey: key).flatMap(T.init(rawValue:)) ?? value
     }
+}
+
+/// User-selected interface appearance: follow macOS, Warm Light, or Dark.
+public enum AppAppearance: String, CaseIterable, Codable, Sendable, Identifiable {
+    case system
+    case light
+    case dark
+
+    public var id: String { rawValue }
 }

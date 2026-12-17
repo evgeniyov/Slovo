@@ -35,7 +35,8 @@ On first launch on the Mac, set the dictation key, download a model, and grant p
 - **History, insights, and notes.** Filter past dictations by text or audio message, play clips inline, re-transcribe with another engine, inspect WPM and streak insights, or dictate directly into notes.
 - **Meetings.** Slovo records the microphone and system audio with pause/resume, optional screen recording, sections, and multi-cut audio trimming. Transcripts include timestamps, speaker labels, and important moments. Speaker separation requires macOS 15 or later.
 - **Inbox.** Import audio from the Inbox folder or recordings from Android and transcribe them as meetings.
-- **Claude integration.** Claude can read meetings through local MCP. With separate permission, it can add summaries, decisions, and tasks.
+- **AI assistants (MCP).** Connect any MCP client (Cursor, Codex, Claude Code, Claude Desktop, VS Code, or local LLMs) to read meeting transcripts and optionally write summaries, decisions, and tasks back to meeting cards.
+- **In-app theme switcher.** Switch between System, Warm Light, and Dark themes from the sidebar or Models & System settings.
 - The interface is available in Russian and English.
 
 ## How it works
@@ -86,8 +87,8 @@ Check that `xcodebuild -version` shows the selected Xcode 26 version. SwiftPM do
 You need the .NET 10 SDK. To create the packages, install Python 3 and add the NSIS compiler (`makensis`) to `PATH`. Run these commands in PowerShell from the repository root.
 
 ```powershell
-dotnet publish Windows/src/Slovo.App -c Release -r win-x64 --self-contained -p:Version=0.6.0 -o dist/Slovo-win-x64
-python Windows/package/build_release.py dist/Slovo-win-x64 --version 0.6.0 --output dist/release
+dotnet publish Windows/src/Slovo.App -c Release -r win-x64 --self-contained -p:Version=0.6.1 -o dist/Slovo-win-x64
+python Windows/package/build_release.py dist/Slovo-win-x64 --version 0.6.1 --output dist/release
 ```
 
 The Windows version supports dictation and meeting recording. Windows development is on hold, and the helper for English terms is currently available on Mac. See the [Windows documentation](docs/WINDOWS.md).
@@ -127,7 +128,7 @@ Optional Mac tests use models you have already downloaded.
 
 For .NET tests, `SLOVO_MODELS_DIR` points to the speech recognition model directory. Set `SLOVO_DIARIZATION_MODELS_DIR` to the downloaded `diarization-onnx` directory for speaker separation tests.
 
-CI runs macOS and Windows tests on pushes to `main` and on pull requests. Tags such as `v0.6.0` trigger installer builds in GitHub Actions.
+CI runs macOS and Windows tests on pushes to `main` and on pull requests. Tags such as `v0.6.1` trigger installer builds in GitHub Actions.
 
 ## License
 

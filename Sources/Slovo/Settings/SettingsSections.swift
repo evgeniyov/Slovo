@@ -407,6 +407,7 @@ struct EngineModelRow: View {
 private struct SystemSettings: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
+    @AppStorage(SettingsKey.appearance) private var appearanceRaw = AppAppearance.system.rawValue
     @AppStorage(SettingsKey.soundsEnabled) private var sounds = true
     @AppStorage(SettingsKey.showInDock) private var showInDock = true
     @AppStorage(SettingsKey.showMenuBarIcon) private var showMenuBarIcon = true
@@ -427,6 +428,14 @@ private struct SystemSettings: View {
                 }
             }
             SettingsGroup(loc.t("settings.group.appearance")) {
+                SettingsRow(loc.t("settings.system.theme"), detail: loc.t("settings.system.theme.detail")) {
+                    PopupChoice(options: [
+                        (AppAppearance.system.rawValue, loc.t("settings.system.theme.system")),
+                        (AppAppearance.light.rawValue, loc.t("settings.system.theme.light")),
+                        (AppAppearance.dark.rawValue, loc.t("settings.system.theme.dark"))
+                    ], selection: $appearanceRaw)
+                }
+                RowDivider()
                 SettingsRow(loc.t("settings.system.sounds"), detail: loc.t("settings.system.sounds.detail")) {
                     ThemedToggle(isOn: $sounds)
                 }
