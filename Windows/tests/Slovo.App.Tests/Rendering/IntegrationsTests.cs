@@ -76,7 +76,7 @@ public class IntegrationsTests
         detection.SetResult(new ClaudeRegistration(ClaudeCode: true, ClaudeApp: false));
         Assert.True(Wait.Until(() => model.Registration is not null, TimeSpan.FromSeconds(5)));
         Assert.Equal("Added to Claude Code", model.ClaudeCodeStatus);
-        Assert.Equal("Not added to the Claude app yet", model.ClaudeAppStatus);
+        Assert.Equal("Not added to Claude Desktop yet", model.ClaudeAppStatus);
     }
 
     [AvaloniaFact]
