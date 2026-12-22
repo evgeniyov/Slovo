@@ -274,6 +274,16 @@ private struct AppTargetRow: View {
     }
 }
 
+/// The only part of the recording panel that redraws with the sound.
+private struct LiveLevelMeter: View {
+    @ObservedObject var level: AudioLevel
+    let tint: Color
+
+    var body: some View {
+        LevelMeter(level: level.value, tint: tint)
+    }
+}
+
 /// Timer, the tracks being written, level meters, Stop, the microphone switch and «Mark
 /// moment» while a meeting records.
 private struct RecordingPanel: View {
@@ -284,8 +294,8 @@ private struct RecordingPanel: View {
 
     var body: some View {
         if let preview = model.snapshot?.meetingRecording {
-            panel(meetingID: preview.meetingID, elapsed: { preview.elapsed }, microphone: preview.microphoneLevel,
-                  system: preview.systemLevel, systemStatus: preview.systemAudioStatus, screenStatus: .off,
+            panel(meetingID: preview.meetingID, elapsed: { preview.elapsed }, microphone: AudioLevel(preview.microphoneLevel),
+                  system: AudioLevel(preview.systemLevel), systemStatus: preview.systemAudioStatus, screenStatus: .off,
                   screenCaptureAppName: nil, microphoneStatus: preview.microphoneStatus,
                   isMicrophoneOn: preview.isMicrophoneOn, isStopping: false)
         } else {
@@ -293,14 +303,14 @@ private struct RecordingPanel: View {
             case let .recording(meetingID, _), let .paused(meetingID):
                 // The recorder's own value, which counts a sleep that uptime does not.
                 panel(meetingID: meetingID, elapsed: { recorder.elapsed },
-                      microphone: recorder.microphoneLevel, system: recorder.systemLevel,
+                      microphone: recorder.microphoneAudioLevel, system: recorder.systemAudioLevel,
                       systemStatus: recorder.systemAudioStatus, screenStatus: recorder.screenRecordingStatus,
                       screenCaptureAppName: recorder.screenCaptureAppName, microphoneStatus: recorder.microphoneStatus,
                       isMicrophoneOn: recorder.isMicrophoneOn, isStopping: false)
             case .stopping:
                 // The capture is already gone, so there is nothing true to say about tracks;
                 // no status lines rather than the "turned off in Settings" one.
-                panel(meetingID: nil, elapsed: nil, microphone: 0, system: 0, systemStatus: .off, screenStatus: .off,
+                panel(meetingID: nil, elapsed: nil, microphone: AudioLevel(), system: AudioLevel(), systemStatus: .off, screenStatus: .off,
                       screenCaptureAppName: nil, microphoneStatus: .capturing, isMicrophoneOn: recorder.isMicrophoneOn,
                       isStopping: true)
             case let .failed(message):
@@ -311,7 +321,7 @@ private struct RecordingPanel: View {
         }
     }
 
-    private func panel(meetingID: UUID?, elapsed: (() -> TimeInterval)?, microphone: Float, system: Float,
+    private func panel(meetingID: UUID?, elapsed: (() -> TimeInterval)?, microphone: AudioLevel, system: AudioLevel,
                        systemStatus: SystemAudioStatus, screenStatus: ScreenRecordingStatus,
                        screenCaptureAppName: String?, microphoneStatus: MicrophoneStatus, isMicrophoneOn: Bool,
                        isStopping: Bool) -> some View {
@@ -466,13 +476,13 @@ private struct RecordingPanel: View {
             .padding(.top, 14)
     }
 
-    private func meterRow(title: String, level: Float, tint: Color) -> some View {
+    private func meterRow(title: String, level: AudioLevel, tint: Color) -> some View {
         HStack(spacing: 12) {
             Text(title)
                 .font(theme.captionMediumFont)
                 .foregroundStyle(theme.textSecondary)
                 .frame(width: 104, alignment: .leading)
-            LevelMeter(level: level, tint: tint)
+            LiveLevelMeter(level: level, tint: tint)
         }
     }
 

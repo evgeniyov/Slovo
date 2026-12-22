@@ -416,7 +416,7 @@ private struct FlowBarPreview: View {
     var isPointerInside = false
 
     var body: some View {
-        FlowBarContent(state: state, level: 0.6, remaining: remaining, keySymbol: DictationKey.rightOption.symbol,
+        FlowBarContent(state: state, level: AudioLevel(0.6), remaining: remaining, keySymbol: DictationKey.rightOption.symbol,
                        showWhenIdle: true, isHovering: isHovering, isPointerInside: isPointerInside,
                        markedMoment: markedMoment)
             .background(theme.windowBackground)

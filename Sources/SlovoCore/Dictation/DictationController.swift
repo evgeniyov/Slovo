@@ -75,7 +75,12 @@ public final class DictationController: ObservableObject {
         }
     }
     /// Smoothed input level from 0 to 1 while recording.
-    @Published public private(set) var level: Float = 0
+    public private(set) var level: Float {
+        get { audioLevel.value }
+        set { audioLevel.value = newValue }
+    }
+    /// Publishes `level` for the meter, apart from the state other views observe.
+    public let audioLevel = AudioLevel()
     /// Seconds left in a hands-free recording during its last 30 s, else nil.
     @Published public private(set) var handsFreeRemaining: TimeInterval?
     /// The newest remaining dictation, used by both the shortcut and the menu.

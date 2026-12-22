@@ -15,8 +15,17 @@ import os
 @MainActor
 public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
     @Published public private(set) var state: MeetingRecorderState = .idle
-    @Published public private(set) var microphoneLevel: Float = 0
-    @Published public private(set) var systemLevel: Float = 0
+    public private(set) var microphoneLevel: Float {
+        get { microphoneAudioLevel.value }
+        set { microphoneAudioLevel.value = newValue }
+    }
+    public private(set) var systemLevel: Float {
+        get { systemAudioLevel.value }
+        set { systemAudioLevel.value = newValue }
+    }
+    /// Publish the two levels for the meters, apart from the state other views observe.
+    public let microphoneAudioLevel = AudioLevel()
+    public let systemAudioLevel = AudioLevel()
     @Published public private(set) var systemAudioStatus: SystemAudioStatus = .off
     @Published public private(set) var screenRecordingStatus: ScreenRecordingStatus = .off
     /// The app a screen recording is scoped to, for the recording panel; nil for the
@@ -32,8 +41,9 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
     /// The switch made last, for the Flow bar's short confirmation. Nil until the
     /// microphone is switched during a recording.
     @Published public private(set) var lastMicrophoneSwitch: MicrophoneSwitch?
-    /// Seconds since the recording started, refreshed four times per second.
-    @Published public private(set) var elapsed: TimeInterval = 0
+    /// Seconds since the recording started, refreshed four times per second. Not
+    /// published: the clocks that show it read it on their own one-second schedule.
+    public private(set) var elapsed: TimeInterval = 0
     /// The moment marked last, for the Flow bar's short confirmation.
     @Published public private(set) var lastMarkedMoment: MeetingHighlight?
     /// The message of a recording that ended by itself, so the app can tell the owner

@@ -609,11 +609,6 @@ final class AppModel: ObservableObject {
         return categories.apps(in: category, seenIn: history.entries)
     }
 
-    /// History of one search, grouped by day, newest first.
-    func historyGroups(matching query: String) -> [HistoryDayGroup] {
-        HistoryStore.groupedByDay(historyEntries.filter { matchesSearch(query, $0.text, $0.appName ?? "") })
-    }
-
     /// Engines other than `engine` whose models can run now, for "re-run with".
     func readyEngines(excluding engine: EngineID?) -> [EngineID] {
         EngineID.transcriptionEngines.filter { $0 != engine && modelStatus($0).isUsable }
@@ -1099,11 +1094,6 @@ final class AppModel: ObservableObject {
     func toggleMeetingMicrophone() {
         guard snapshot == nil else { return }
         meetingRecorder.toggleMicrophone()
-    }
-
-    /// Whether the meeting being recorded writes the microphone; true when none records.
-    var isMeetingMicrophoneOn: Bool {
-        snapshot?.meetingRecording?.isMicrophoneOn ?? meetingRecorder.isMicrophoneOn
     }
 
     /// The tracks a meeting is recording right now; nil unless it is the one recording.

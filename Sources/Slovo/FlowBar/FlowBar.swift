@@ -363,7 +363,7 @@ final class FlowBarController {
         let markedTime = moment.markedTime
         let microphoneOn = moment.microphoneOn
         measuringView.rootView = AnyView(AppRoot(model: model) {
-            FlowBarContent(state: dictation.state, level: 0, remaining: dictation.handsFreeRemaining,
+            FlowBarContent(state: dictation.state, level: AudioLevel(), remaining: dictation.handsFreeRemaining,
                            keySymbol: model.settings.dictationKey.symbol, showWhenIdle: true,
                            isHovering: isHovering, outputMode: model.settings.dictationOutputMode,
                            isMeasuring: true, markedMoment: markedTime,
@@ -418,7 +418,7 @@ struct FlowBarView: View {
     @AppStorage(SettingsKey.dictationOutputMode) private var outputModeRaw = DictationOutputMode.text.rawValue
 
     var body: some View {
-        FlowBarContent(state: dictation.state, level: dictation.level, remaining: dictation.handsFreeRemaining,
+        FlowBarContent(state: dictation.state, level: dictation.audioLevel, remaining: dictation.handsFreeRemaining,
                        keySymbol: (DictationKey(rawValue: keyRaw) ?? .fn).symbol,
                        showWhenIdle: showWhenIdle, isHovering: hover.isHovering,
                        outputMode: DictationOutputMode(rawValue: outputModeRaw) ?? .text,
@@ -463,7 +463,7 @@ struct FlowBarContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSnapshot) private var isSnapshot
     let state: DictationState
-    let level: Float
+    let level: AudioLevel
     let remaining: TimeInterval?
     let keySymbol: String
     let showWhenIdle: Bool
@@ -770,26 +770,23 @@ struct FlowBarContent: View {
 }
 
 /// Eleven bars whose heights follow the input level, tallest in the middle, with a
-/// gentle ripple unless Reduce Motion is on.
+/// gentle ripple unless Reduce Motion is on. The level arrives about 30 times a second,
+/// already smoothed, and each arrival draws one frame. An animation between levels or a
+/// timeline beside them would redraw at the display's rate for no visible gain: measured
+/// alone on an M4, that took over four times the CPU.
 private struct LevelBars: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSnapshot) private var isSnapshot
-    let level: Float
+    @ObservedObject var level: AudioLevel
 
     var body: some View {
-        if reduceMotion || isSnapshot {
-            bars(phase: 0.9, ripple: !reduceMotion)
-        } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                bars(phase: ProcessInfo.processInfo.systemUptime, ripple: true)
-            }
-        }
+        bars(phase: isSnapshot ? 0.9 : ProcessInfo.processInfo.systemUptime, ripple: !reduceMotion)
     }
 
     private func bars(phase: TimeInterval, ripple: Bool) -> some View {
         // Speech RMS sits low on the 0...1 scale; the square root spreads it over the bar height.
-        let amplitude = min(1, Double(max(level, 0)).squareRoot() * 1.3)
+        let amplitude = min(1, Double(max(level.value, 0)).squareRoot() * 1.3)
         return HStack(alignment: .center, spacing: 2.5) {
             ForEach(0..<11, id: \.self) { index in
                 let distance = abs(Double(index) - 5) / 5
@@ -801,7 +798,6 @@ private struct LevelBars: View {
             }
         }
         .frame(height: 20)
-        .animation(reduceMotion ? nil : .linear(duration: 0.08), value: level)
     }
 }
 
