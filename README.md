@@ -87,8 +87,8 @@ Check that `xcodebuild -version` shows the selected Xcode 26 version. SwiftPM do
 You need the .NET 10 SDK. To create the packages, install Python 3 and add the NSIS compiler (`makensis`) to `PATH`. Run these commands in PowerShell from the repository root.
 
 ```powershell
-dotnet publish Windows/src/Slovo.App -c Release -r win-x64 --self-contained -p:Version=0.6.1 -o dist/Slovo-win-x64
-python Windows/package/build_release.py dist/Slovo-win-x64 --version 0.6.1 --output dist/release
+dotnet publish Windows/src/Slovo.App -c Release -r win-x64 --self-contained -p:Version=0.6.2 -o dist/Slovo-win-x64
+python Windows/package/build_release.py dist/Slovo-win-x64 --version 0.6.2 --output dist/release
 ```
 
 The Windows version supports dictation and meeting recording. Windows development is on hold, and the helper for English terms is currently available on Mac. See the [Windows documentation](docs/WINDOWS.md).
@@ -128,7 +128,7 @@ Optional Mac tests use models you have already downloaded.
 
 For .NET tests, `SLOVO_MODELS_DIR` points to the speech recognition model directory. Set `SLOVO_DIARIZATION_MODELS_DIR` to the downloaded `diarization-onnx` directory for speaker separation tests.
 
-CI runs macOS and Windows tests on pushes to `main` and on pull requests. Tags such as `v0.6.1` trigger installer builds in GitHub Actions.
+CI runs macOS and Windows tests on pushes to `main` and on pull requests. Tags such as `v0.6.2` trigger installer builds in GitHub Actions.
 
 ## License
 
