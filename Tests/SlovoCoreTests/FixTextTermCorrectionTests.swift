@@ -99,6 +99,21 @@ final class FixTextTermCorrectionTests: XCTestCase {
         }
     }
 
+    func testCorrectEnglishInsideRussianStays() {
+        let terms = ["endpoint", "ViewModel", "WebSocket", "TestFlight"]
+        for text in ["Проверь все end points сервера", "Раздели view models на части", "Подключи websockets к серверу"] {
+            let result = corrector.correctTerms(text, terms: terms)
+            XCTAssertEqual(result.text, text)
+            XCTAssertEqual(result.count, 0, text)
+        }
+        // A name the user added keeps its capital even when it is also an ordinary word.
+        XCTAssertEqual(corrector.correctTerms("Запусти codex в терминале", terms: ["Codex"]).text,
+                       "Запусти Codex в терминале")
+        // A term that ends in s is still found in a garbled spelling with one more.
+        XCTAssertEqual(corrector.correctTerms("Запусти Post Gress рядом", terms: ["Postgres"]).text,
+                       "Запусти Postgres рядом")
+    }
+
     // MARK: - Replacements
 
     func testExplicitReplacementOutputIsNotRewrittenByTerms() {

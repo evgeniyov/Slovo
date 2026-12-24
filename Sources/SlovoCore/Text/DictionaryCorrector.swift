@@ -242,6 +242,13 @@ public struct DictionaryCorrector: TextStage {
               window.words.count >= term.wordCount else { return nil }
         let caseOnly = window.foldedText == term.foldedText
 
+        // A plural is the English word the speaker said, not the term misspelled: "end points",
+        // "websockets". A term that already ends in s has no such plural (Postgres, "Post Gress").
+        if term.plainLetters.last != UInt8(ascii: "s"),
+           window.plainLetters.last == UInt8(ascii: "s"), window.plainLetters.dropLast().elementsEqual(term.plainLetters) {
+            return TermMatch(distance: distance, rewrites: false)
+        }
+
         guard lexicon.areRealWords(window.words) else {
             // Without an English dictionary every word looks misspelled, so plain casing
             // stays: "option" is not rewritten as Option.

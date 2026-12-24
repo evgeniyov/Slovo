@@ -43,7 +43,7 @@ public final class GigaAMEngine: TranscriptionEngine {
             let recognizer = try self.loadedRecognizer()
             try checkCancellation()
             let samples = try AudioLoader.samples(from: fileURL)
-            return Self.join(try Self.decode(samples, recognizer: recognizer, checkCancellation: checkCancellation))
+            return try Self.decode(samples, recognizer: recognizer, checkCancellation: checkCancellation)
         }
     }
 
@@ -61,12 +61,24 @@ public final class GigaAMEngine: TranscriptionEngine {
         }
     }
 
-    func decodeTail(_ raw: ArraySlice<Float>, after prefix: [String]) async throws -> String {
-        try await onQueue { checkCancellation in
-            let samples = try Self.dictationSamples(Array(raw))
+    func decodeFinalizedSeam(from capture: CaptureBuffer, window: Range<Int>) async throws -> String? {
+        try await onQueue(qos: .utility) { checkCancellation in
+            guard let raw = capture.finalizedWindow(window) else { return nil }
+            let samples = try Self.dictationSamples(raw)
             let recognizer = try self.loadedRecognizer()
-            return Self.join(prefix + (try Self.decode(samples, recognizer: recognizer,
-                                                      checkCancellation: checkCancellation)))
+            try checkCancellation()
+            return try recognizer.recognize(samples[...])
+        }
+    }
+
+    func decodeTail(of raw: [Float], from cut: Int, after prefix: [String], seams: [String]) async throws -> String {
+        try await onQueue { checkCancellation in
+            // The last seam may still need the audio just before the cut.
+            let first = GigaAMSeam.window(at: cut).lowerBound
+            let samples = try Self.dictationSamples(Array(raw[first...]))
+            let recognizer = try self.loadedRecognizer()
+            return try Self.decode(samples, from: cut - first, after: prefix, seams: seams,
+                                   recognizer: recognizer, checkCancellation: checkCancellation)
         }
     }
 
@@ -79,17 +91,21 @@ public final class GigaAMEngine: TranscriptionEngine {
         return pcm.samples
     }
 
-    private static func decode(_ samples: [Float], recognizer: GigaAMRecognizer,
-                               checkCancellation: () throws -> Void) throws -> [String] {
-        try GigaAMChunker.ranges(for: samples).map {
+    /// Decodes from `start` on, continuing the chunk and seam texts already decoded before it.
+    private static func decode(_ samples: [Float], from start: Int = 0, after prefix: [String] = [], seams: [String] = [],
+                               recognizer: GigaAMRecognizer, checkCancellation: () throws -> Void) throws -> String {
+        var texts = prefix
+        var seams = seams
+        for range in GigaAMChunker.ranges(for: start == 0 ? samples : Array(samples[start...])) {
+            let cut = start + range.lowerBound
+            if seams.count < texts.count {
+                try checkCancellation()
+                seams.append(try recognizer.recognize(samples[GigaAMSeam.window(at: cut).clamped(to: samples.indices)]))
+            }
             try checkCancellation()
-            return try recognizer.recognize(samples[$0])
+            texts.append(try recognizer.recognize(samples[cut..<(start + range.upperBound)]))
         }
-    }
-
-    /// Joins chunk text and collapses the double spaces CTC sometimes emits.
-    static func join(_ chunks: [String]) -> String {
-        chunks.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return GigaAMSeam.join(texts, heard: seams)
     }
 
     private func onQueue<T>(qos: DispatchQoS = .userInitiated,
@@ -173,7 +189,9 @@ struct GigaAMChunk {
 
 protocol GigaAMChunkDecoding: AnyObject {
     func decodeFinalizedChunk(from capture: CaptureBuffer, window: Range<Int>) async throws -> GigaAMChunk?
-    func decodeTail(_ raw: ArraySlice<Float>, after prefix: [String]) async throws -> String
+    func decodeFinalizedSeam(from capture: CaptureBuffer, window: Range<Int>) async throws -> String?
+    /// `seams` holds the window text for every cut in `prefix`, except possibly the last.
+    func decodeTail(of raw: [Float], from cut: Int, after prefix: [String], seams: [String]) async throws -> String
 }
 
 extension GigaAMEngine: GigaAMChunkDecoding {}
@@ -188,6 +206,7 @@ final class GigaAMRecordingSession {
     private var task: Task<Void, Never>?
     private var cut = 0
     private var texts: [String] = []
+    private var seams: [String] = []
     private var isCapturing = true
 
     init(capture: CaptureBuffer, makeDecoder: @escaping () async throws -> (any GigaAMChunkDecoding)?) {
@@ -204,7 +223,10 @@ final class GigaAMRecordingSession {
             return
         }
         guard task == nil else { return }
-        let window = cut..<(cut + GigaAMChunker.windowSamples)
+        // The seam at the last cut comes before the next chunk, so releasing the key rarely
+        // has to wait for it.
+        let isSeam = seams.count < texts.count
+        let window = isSeam ? GigaAMSeam.window(at: cut) : cut..<(cut + GigaAMChunker.windowSamples)
         guard capture.hasFinalizedWindow(window) else { return }
         task = Task(priority: .utility) { [weak self, capture, decoder, makeDecoder] in
             defer { self?.task = nil }
@@ -215,6 +237,12 @@ final class GigaAMRecordingSession {
                 try Task.checkCancellation()
                 guard let activeDecoder, decoder == nil || decoder === activeDecoder else {
                     self?.cancel()
+                    return
+                }
+                if isSeam {
+                    guard let text = try await activeDecoder.decodeFinalizedSeam(from: capture, window: window),
+                          !Task.isCancelled, let self else { return }
+                    self.seams.append(text)
                     return
                 }
                 guard let chunk = try await activeDecoder.decodeFinalizedChunk(from: capture, window: window),
@@ -239,6 +267,7 @@ final class GigaAMRecordingSession {
         decoder = nil
         cut = 0
         texts = []
+        seams = []
     }
 
     /// Nil selects the ordinary file transcription, including for short clips.
@@ -259,7 +288,7 @@ final class GigaAMRecordingSession {
             return nil
         }
         do {
-            return try await releaseDecoder.decodeTail(audio.samples[cut...], after: texts)
+            return try await releaseDecoder.decodeTail(of: audio.samples, from: cut, after: texts, seams: seams)
         } catch is CancellationError {
             throw CancellationError()
         } catch {

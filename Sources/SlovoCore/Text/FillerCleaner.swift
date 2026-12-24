@@ -63,6 +63,10 @@ public struct FillerCleaner: TextStage {
     // The end of a prose piece can be followed by a protected code span.
     private static let splitEllipsis = try! NSRegularExpression(pattern: #"(?<!\.)\.\h+(?:\.{3}(?!\.)|…)(\h*(?=[\p{L}\p{N}\p{Ps}\p{Pi}\p{Pd}"'\x60]|\z))?"#)
 
+    /// «должен ...помогать»: an ellipsis stuck to the next word instead of the previous one.
+    /// Russian only: `main ...feature` is a git range.
+    private static let leadingEllipsis = try! NSRegularExpression(pattern: #"(?<=[^\s\p{Ps}\p{Pi}])\h+(\.{3}|…)(?=\p{Cyrillic})"#)
+
     static func fixSpacing(_ text: String, atStart: Bool, atEnd: Bool) -> String {
         guard text.contains("`") else { return fixProseSpacing(text, atStart: atStart, atEnd: atEnd) }
         let matches = codeSpans.matches(in: text, range: NSRange(text.startIndex..., in: text))
@@ -86,6 +90,8 @@ public struct FillerCleaner: TextStage {
             let ellipsis = match.range(at: 1).location == NSNotFound ? "..." : "... "
             normalized.replaceCharacters(in: match.range, with: ellipsis)
         }
+        leadingEllipsis.replaceMatches(in: normalized, range: NSRange(location: 0, length: normalized.length),
+                                       withTemplate: "$1 ")
         var characters = collapseWhitespace(Array(normalized as String))
         var output: [Character] = []
         output.reserveCapacity(characters.count)

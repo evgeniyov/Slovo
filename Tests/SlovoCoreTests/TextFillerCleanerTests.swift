@@ -63,7 +63,7 @@ final class TextFillerCleanerTests: XCTestCase {
         XCTAssertEqual(cleaner.clean("Готово. ...— нет", options: .default), "Готово... — нет")
         let input = "Экскурсию перенесли. ...по этой причине."
         XCTAssertEqual(TextPipeline().process(input, context: .init(style: .formal)).text,
-                       "Экскурсию перенесли... По этой причине.")
+                       "Экскурсию перенесли... по этой причине.")
         let inlineCode = "Смотри «`'a. ...b'`»."
         XCTAssertEqual(cleaner.clean(inlineCode, options: .default), inlineCode)
         XCTAssertEqual(cleaner.clean("Версия 2.1. Массив 1...3. Уже... здесь.", options: .default),
@@ -71,6 +71,18 @@ final class TextFillerCleanerTests: XCTestCase {
         let snippet = Snippet(trigger: "пример кода", expansion: #""a. ...b""#)
         let context = TextPipelineContext(snippets: [snippet])
         XCTAssertEqual(TextPipeline().process("Выведи пример кода", context: context).text, #"Выведи "a. ...b""#)
+    }
+
+    func testEllipsisStuckToTheNextWordMovesToThePreviousOne() {
+        XCTAssertEqual(cleaner.clean("Он должен ...помогать", options: .default), "Он должен... помогать")
+        XCTAssertEqual(cleaner.clean("git diff main ...feature", options: .default), "git diff main...feature")
+        XCTAssertEqual(cleaner.clean("Он должен …помогать", options: .default), "Он должен… помогать")
+        XCTAssertEqual(TextPipeline().process("он должен ...помогать", context: .init(style: .formal)).text,
+                       "Он должен... помогать.")
+        for text in ["Открой .gitignore и .env", "Возьми ( ...args)", "Сравни main...feature", "Массив 1...3", "`f(a, ...rest)`"] {
+            let expected = text.replacingOccurrences(of: "( ", with: "(")
+            XCTAssertEqual(cleaner.clean(text, options: .default), expected)
+        }
     }
 
     func testDetachedHesitationsGoWithTheirPunctuation() {

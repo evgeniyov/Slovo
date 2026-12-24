@@ -7,7 +7,9 @@ final class GigaAMRecordingSessionTests: XCTestCase {
         let started = DictationFakes.Gate()
         var gate: DictationFakes.Gate?
         var windows: [Range<Int>] = []
+        var seamWindows: [Range<Int>] = []
         var tail: ArraySlice<Float>?
+        var seams: [String]?
         var prefix: [String]?
         var chunkError: Error?
         var tailError: Error?
@@ -22,11 +24,18 @@ final class GigaAMRecordingSessionTests: XCTestCase {
             return GigaAMChunk(end: window.upperBound - 100, text: "  Первая\t часть. ")
         }
 
-        func decodeTail(_ raw: ArraySlice<Float>, after prefix: [String]) async throws -> String {
-            tail = raw
+        func decodeFinalizedSeam(from capture: CaptureBuffer, window: Range<Int>) async throws -> String? {
+            guard capture.finalizedWindow(window) != nil else { return nil }
+            seamWindows.append(window)
+            return "часть, English"
+        }
+
+        func decodeTail(of raw: [Float], from cut: Int, after prefix: [String], seams: [String]) async throws -> String {
+            tail = raw[cut...]
             self.prefix = prefix
+            self.seams = seams
             if let tailError { throw tailError }
-            return GigaAMEngine.join(prefix + [" English\nтекст. "])
+            return GigaAMSeam.join(prefix + [" English\nтекст. "], heard: seams)
         }
     }
 
@@ -56,6 +65,67 @@ final class GigaAMRecordingSessionTests: XCTestCase {
         XCTAssertEqual(decoder.tail?.startIndex, GigaAMChunker.windowSamples - 100)
         XCTAssertEqual(decoder.tail?.count, 400)
         XCTAssertEqual(decoder.prefix, ["  Первая\t часть. "])
+        // Only 400 samples follow the cut, so its seam is left to the tail.
+        XCTAssertEqual(decoder.seams, [])
+    }
+
+    func testSeamIsDecodedDuringRecordingOnceTheAudioAfterTheCutIsThere() async throws {
+        let capture = captureWindow()
+        capture.append(Array(repeating: 0.25, count: GigaAMSeam.sideSamples))
+        let decoder = Decoder()
+        let session = GigaAMRecordingSession(capture: capture) { decoder }
+        for _ in 0..<1_000 where decoder.seamWindows.isEmpty {
+            session.advance()
+            await Task.yield()
+        }
+        session.stop()
+
+        let result = try await session.finish(audio: RecordedAudio(samples: capture.takeSamples()), decoder: decoder)
+        let cut = GigaAMChunker.windowSamples - 100
+        XCTAssertEqual(decoder.seamWindows, [(cut - GigaAMSeam.sideSamples)..<(cut + GigaAMSeam.sideSamples)])
+        XCTAssertEqual(decoder.seams, ["часть, English"])
+        XCTAssertEqual(result, "Первая часть, English текст.")
+    }
+
+    func testJoinTakesPunctuationAndCaseAtTheSeamFromTheWindow() {
+        let cases = [
+            ("Открой новый файл.", "Который лежит рядом.", "новый файл, который лежит", "Открой новый файл, который лежит рядом."),
+            ("Открой новый файл.", "Проверь его.", "новый файл проверь его", "Открой новый файл проверь его."),
+            ("Открой новый файл", "Затем проверь.", "новый файл. Затем проверь", "Открой новый файл. Затем проверь."),
+            ("Это новый файл.", "Самый важный.", "новый файл — самый важный", "Это новый файл — самый важный."),
+            // Names, acronyms and Latin words keep their capital.
+            ("Это сделал.", "Роман вчера.", "это сделал Роман вчера", "Это сделал Роман вчера."),
+            ("Это новый.", "НДС для всех.", "это новый ндс для", "Это новый НДС для всех."),
+            ("Открой новый.", "Docker образ.", "открой новый docker образ", "Открой новый Docker образ."),
+            // The window never changes a word: other or repeated words leave the seam alone.
+            ("Открой новый файл.", "Проверь его.", "новый фал, проверь его", "Открой новый файл. Проверь его."),
+            ("Да.", "Да.", "да, да, да", "Да. Да."),
+            ("Открой «новый файл».", "Проверь его.", "новый файл проверь его", "Открой «новый файл». Проверь его.")
+        ]
+        for (left, right, heard, expected) in cases {
+            XCTAssertEqual(GigaAMSeam.join([left, right], heard: [heard]), expected)
+        }
+        XCTAssertEqual(GigaAMSeam.join(["Один файл.", "", "И другой."], heard: ["один файл и другой", ""]),
+                       "Один файл. И другой.")
+    }
+
+    func testJoinLowercasesAFunctionWordThatContinuesTheSentence() {
+        let cases = [
+            (["Открой файл", "И посмотри."], "Открой файл и посмотри."),
+            (["Открой файл,", "", "Который лежит рядом."], "Открой файл, который лежит рядом."),
+            (["Это пришло", "Из-за ошибки."], "Это пришло из-за ошибки."),
+            (["Открой файл.", "И посмотри."], "Открой файл. И посмотри."),
+            (["Он сказал: «Готово.»", "И ушёл."], "Он сказал: «Готово.» И ушёл."),
+            (["Это сделал", "Роман вчера."], "Это сделал Роман вчера."),
+            (["Проверь", "ИП и НА."], "Проверь ИП и НА."),
+            (["Проверь", "НА."], "Проверь НА."),
+            (["Проверь", "Docker."], "Проверь Docker."),
+            (["", "И посмотри."], "И посмотри.")
+        ]
+        for (chunks, expected) in cases {
+            XCTAssertEqual(GigaAMSeam.join(chunks), expected)
+        }
+        XCTAssertEqual(GigaAMSeam.join(["Мы летели на", "Ту-154 в Москву"]), "Мы летели на Ту-154 в Москву")
     }
 
     func testReleaseAtExactlyTwentySecondsUsesTheFullDecodePath() async throws {

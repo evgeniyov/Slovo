@@ -180,6 +180,10 @@ public struct StyleFormatter: TextStage {
                 }
             }
             guard let found = terminator, spaced else { continue }
+            // «должен... помогать»: a lowercase word right after an ellipsis goes on with the sentence.
+            if gap.starts(with: "... ") || gap.starts(with: "… "), characters[words[index].lowerBound].isLowercase {
+                continue
+            }
             if found == ".", isAbbreviationPeriod(characters, at: words[index - 1].upperBound) {
                 continue
             }
