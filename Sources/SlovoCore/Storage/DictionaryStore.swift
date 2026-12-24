@@ -51,6 +51,12 @@ public final class DictionaryStore: ObservableObject, DictionaryStoring {
         save()
     }
 
+    /// Takes the items of a restored copy and writes them at once.
+    func replaceAll(_ items: [DictionaryItem]) throws {
+        self.items = items
+        try storage.saveNow(items)
+    }
+
     public func flush() throws {
         try storage.flush()
     }

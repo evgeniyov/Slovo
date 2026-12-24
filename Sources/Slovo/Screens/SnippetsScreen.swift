@@ -97,6 +97,7 @@ private struct SnippetRow: View {
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
     @State private var isHovering = false
+    @State private var isConfirmingDelete = false
     let snippet: Snippet
     let onEdit: () -> Void
 
@@ -122,7 +123,7 @@ private struct SnippetRow: View {
             HStack(spacing: 0) {
                 IconButton(symbol: "pencil", help: loc.t("common.edit"), action: onEdit)
                 IconButton(symbol: "trash", help: loc.t("common.delete")) {
-                    model.snippets.delete(id: snippet.id)
+                    isConfirmingDelete = true
                 }
             }
             .opacity(showsActions ? 1 : 0)
@@ -140,8 +141,16 @@ private struct SnippetRow: View {
         .accessibilityActions {
             Button(loc.t("common.edit"), action: onEdit)
             Button(loc.t("common.delete")) {
+                isConfirmingDelete = true
+            }
+        }
+        .confirmationDialog(loc.t("snippets.delete.title"), isPresented: $isConfirmingDelete) {
+            Button(loc.t("common.delete"), role: .destructive) {
                 model.snippets.delete(id: snippet.id)
             }
+            Button(loc.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(loc.t("snippets.delete.message", snippet.trigger))
         }
     }
 }
@@ -187,6 +196,7 @@ struct SnippetEditorSheet: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var draft: SnippetDraft
+    @State private var isConfirmingDelete = false
 
     init(draft: SnippetDraft) {
         _draft = State(initialValue: draft)
@@ -209,10 +219,18 @@ struct SnippetEditorSheet: View {
         } footer: {
             if !draft.isNew {
                 Button(loc.t("common.delete")) {
-                    model.snippets.delete(id: draft.id)
-                    dismiss()
+                    isConfirmingDelete = true
                 }
                 .buttonStyle(SecondaryButtonStyle(isDestructive: true))
+                .confirmationDialog(loc.t("snippets.delete.title"), isPresented: $isConfirmingDelete) {
+                    Button(loc.t("common.delete"), role: .destructive) {
+                        model.snippets.delete(id: draft.id)
+                        dismiss()
+                    }
+                    Button(loc.t("common.cancel"), role: .cancel) {}
+                } message: {
+                    Text(loc.t("snippets.delete.message", draft.trigger))
+                }
             }
             Spacer()
             Button(loc.t("common.cancel")) { dismiss() }

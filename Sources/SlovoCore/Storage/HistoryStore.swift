@@ -130,6 +130,12 @@ public final class HistoryStore: ObservableObject, HistoryStoring {
         save()
     }
 
+    /// Takes the items of a restored copy and writes them at once.
+    func replaceAll(_ items: [HistoryEntry]) throws {
+        entries = Self.newestFirst(items)
+        try storage.saveNow(entries)
+    }
+
     public func flush() throws {
         try storage.flush()
     }

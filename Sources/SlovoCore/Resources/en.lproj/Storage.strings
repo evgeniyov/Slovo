@@ -1,6 +1,9 @@
 /* JSON stores, retention and insights. Owned by the input module. */
 
 "storage.error.saveFailed" = "Could not save %1$@: %2$@";
+"storage.backup.error.unreadable" = "This is not a copy of Slovo data, or the file is damaged. Nothing was changed.";
+"storage.backup.error.newer" = "This copy was made by a newer version of Slovo. Update Slovo and try again. Nothing was changed.";
+"storage.backup.error.restoreFailed" = "The data from the copy could not be written, so everything stays as it was. Check the free disk space and the permissions on the Slovo data folder.";
 "storage.error.corruptMovedAside" = "%@ was damaged and has been moved aside; starting empty";
 "storage.error.entriesSkipped" = "Some entries in %1$@ could not be read and were skipped; the original file was kept as %2$@";
 "storage.error.notSetAside" = "%@ could not be read or set aside, so changes to it are not saved until the file is fixed or removed";

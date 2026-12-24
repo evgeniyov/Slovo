@@ -48,6 +48,12 @@ public final class SnippetStore: ObservableObject, SnippetStoring {
         save()
     }
 
+    /// Takes the items of a restored copy and writes them at once.
+    func replaceAll(_ items: [Snippet]) throws {
+        snippets = items
+        try storage.saveNow(snippets)
+    }
+
     public func flush() throws {
         try storage.flush()
     }

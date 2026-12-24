@@ -62,6 +62,12 @@ public final class NoteStore: ObservableObject, NoteStoring {
         save()
     }
 
+    /// Takes the items of a restored copy and writes them at once.
+    func replaceAll(_ items: [Note]) throws {
+        notes = Self.recentFirst(items)
+        try storage.saveNow(notes)
+    }
+
     public func flush() throws {
         try storage.flush()
     }

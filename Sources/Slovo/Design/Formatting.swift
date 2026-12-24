@@ -24,6 +24,11 @@ extension Localizer {
         return capitalizedFirst(day.formatted(style))
     }
 
+    /// A permission by the name its section has in this Mac's System Settings.
+    func permissionName(_ kind: PermissionKind) -> String {
+        t("permission.\(Permissions.nameKey(for: kind))")
+    }
+
     /// "Sep 8, 14:32" style, for lists of meetings and notes.
     func shortDateTime(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
         if calendar.isDate(date, inSameDayAs: now) {

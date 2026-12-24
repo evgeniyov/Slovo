@@ -263,6 +263,12 @@ final class StoreFile<Value: Codable> {
         debouncer?.schedule()
     }
 
+    /// Saves the value at once, in place of any save still waiting.
+    func saveNow(_ value: Value) throws {
+        pending = value
+        try flush(notifyOnFailure: false)
+    }
+
     /// Writes the pending value now. Throws without writing when saving is disabled, so
     /// the unreadable original is never replaced.
     func flush(notifyOnFailure: Bool = true) throws {

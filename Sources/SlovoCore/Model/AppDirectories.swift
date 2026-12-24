@@ -30,6 +30,9 @@ public struct AppDirectories: Hashable, Sendable {
     /// none of Slovo's business, which keeps the import path independent of any transport.
     public var inboxFolder: URL { base.appendingPathComponent("Inbox", isDirectory: true) }
 
+    /// Automatic copies of hand-made data; see `BackupStore`.
+    public var backupsFolder: URL { base.appendingPathComponent("Backups", isDirectory: true) }
+
     /// The file a history entry's `audioFileName` points to.
     public func recordingURL(relativePath: String) -> URL {
         recordingsFolder.appendingPathComponent(relativePath)

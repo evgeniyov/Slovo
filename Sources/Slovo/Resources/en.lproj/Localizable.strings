@@ -67,7 +67,7 @@
 "troubleshooting.nothingHeard.detail" = "The chosen microphone may be silent, like a headphone jack without a microphone. Pick another one in Settings → General; the Flow bar names the microphone it used.";
 "troubleshooting.nothingHeard.action" = "Microphone";
 "troubleshooting.notPasted.title" = "The text is copied but not pasted";
-"troubleshooting.notPasted.detail" = "Pasting needs Accessibility. If the editor does not support insertion during Secure Input, close the password window and dictate again, or press ⌘V to paste the copied text.";
+"troubleshooting.notPasted.detail" = "Pasting needs the “%@” permission in System Settings. If the editor does not support insertion during Secure Input, close the password window and dictate again, or press ⌘V to paste the copied text.";
 "troubleshooting.notPasted.action" = "Allow";
 "troubleshooting.model.title" = "“Model not downloaded” or a long “Loading model…”";
 "troubleshooting.model.detail" = "Download the engine for your language in Settings → Recognition. The first dictation after launch loads it, which takes a few seconds.";
@@ -370,6 +370,8 @@
 "dictionary.sort.alphabetical" = "A to Z";
 "dictionary.search" = "Search";
 "dictionary.search.empty" = "Try another word or tab.";
+"dictionary.delete.title" = "Delete this dictionary entry?";
+"dictionary.delete.message" = "“%@” will be removed from the dictionary.";
 "dictionary.empty.title" = "Your dictionary is empty";
 "dictionary.empty.message" = "Add a term such as Kubernetes, or a replacement such as «гитхаб → GitHub».";
 "dictionary.kind.term" = "Term";
@@ -396,6 +398,8 @@
 "snippets.quoted" = "“%@”";
 "snippets.search" = "Search snippets";
 "snippets.search.empty" = "No snippet matches this search.";
+"snippets.delete.title" = "Delete this snippet?";
+"snippets.delete.message" = "The snippet “%@” and its text will be removed from this Mac.";
 "snippets.empty.title" = "No snippets yet";
 "snippets.empty.message" = "Add a trigger phrase and the text it should become.";
 "snippets.editor.newTitle" = "New snippet";
@@ -699,11 +703,23 @@
 "settings.privacy.keepAudio" = "Keep dictation audio";
 "settings.privacy.keepAudio.detail" = "Needed to play a dictation back or transcribe it again";
 "settings.privacy.openFolder" = "Data folder";
+"settings.privacy.saveCopy" = "Copy of your data";
+"settings.privacy.saveCopy.detail" = "Dictionary, snippets, notes, settings and dictation history without audio in one file. Meetings are not included.";
+"settings.privacy.saveCopy.button" = "Save a Copy…";
+"settings.privacy.restore" = "Restore";
+"settings.privacy.restore.detail" = "Slovo saves the dictionary, snippets, notes and settings once a day and keeps the last 7 copies.";
+"settings.privacy.restore.button" = "Restore…";
+"settings.privacy.restore.chooseFile" = "Choose a File…";
+"settings.privacy.restore.automatic" = "Automatic copies";
+"settings.privacy.restore.before" = "Before restoring: %@";
+"settings.privacy.restore.confirmTitle" = "Restore data from this copy?";
+"settings.privacy.restore.confirmMessage" = "Copy made: %1$@.\nDictionary entries: %2$lld, snippets: %3$lld, notes: %4$lld. They and the settings will replace what you have now. Dictations added to the history: %5$lld.\n\nSlovo saves the current data first, and you can bring it back here. Retention periods, AI assistant access, screen recording and Inbox import do not change.";
+"settings.privacy.restore.confirm" = "Restore";
 "settings.privacy.deleteAll" = "Delete all history";
 "settings.privacy.deleteAll.detail" = "Removes every dictation and its audio. Meetings, notes and the dictionary stay.";
 "settings.privacy.deleteAll.button" = "Delete…";
 "settings.privacy.deleteAll.confirmTitle" = "Delete all dictation history?";
-"settings.privacy.deleteAll.confirmMessage" = "%@ and their audio will be removed from this Mac. This cannot be undone.";
+"settings.privacy.deleteAll.confirmMessage" = "%@ and their audio will be removed from this Mac. This cannot be undone. Copies of your data that you saved yourself stay.";
 "settings.privacy.deleteAll.confirm" = "Delete All";
 "settings.privacy.claudeOn" = "MCP access is on: transcripts read by connected AI assistants are sent to their provider.";
 "settings.privacy.claudeOn.link" = "Integrations";
@@ -728,7 +744,7 @@
 "flowbar.stop" = "Finish";
 "flowbar.copied" = "Copied — press ⌘V";
 "flowbar.copied.secureInput" = "Secure Input · press ⌘V to paste";
-"flowbar.copied.accessibility" = "Copied · allow Accessibility";
+"flowbar.copied.accessibility" = "Copied · no permission to paste";
 "flowbar.copied.focusChanged" = "Focus changed · press ⌘V to paste";
 "flowbar.nothingHeard" = "Nothing heard";
 "flowbar.nothingHeard.device" = "Nothing heard · %@";
@@ -738,7 +754,7 @@
 "flowbar.kept.failed" = "Not transcribed · recording is in History";
 "flowbar.kept.modelMissing" = "No model · recording is in History";
 "flowbar.error.microphone" = "Microphone access is off";
-"flowbar.error.accessibility" = "Accessibility access is off";
+"flowbar.error.accessibility" = "No permission to paste";
 "flowbar.error.inputMonitoring" = "Input Monitoring is off";
 "flowbar.error.model" = "Model not downloaded";
 "flowbar.error.generic" = "Something went wrong";
@@ -749,6 +765,7 @@
 /* Permissions */
 "permission.microphone" = "Microphone";
 "permission.accessibility" = "Accessibility";
+"permission.protectionOverride" = "System & App Protection Override";
 "permission.inputMonitoring" = "Input Monitoring";
 "permission.systemAudioRecording" = "System Audio Recording";
 "permission.screenRecording" = "Screen Recording";
@@ -799,6 +816,11 @@
 
 "data.saveFailed.title" = "Changes are not saved yet";
 "data.saveFailed.message" = "Could not write %1$@: %2$@\nSlovo keeps the changes and will retry in 30 seconds. Free up disk space or check the folder permissions.";
+"data.backup.saveFailed" = "The copy could not be saved";
+"data.backup.restoreFailed" = "The data could not be restored";
+"data.backup.restored.title" = "Data restored";
+"data.backup.restored.message" = "The previous data is saved. To bring it back, click “Restore…” and choose the “Before restoring” copy.";
+"data.backup.fileName" = "Slovo copy %@";
 
 "settings.privacy.preview" = "Next cleanup would remove";
 "settings.privacy.preview.none" = "Nothing with the current settings";

@@ -218,6 +218,7 @@ private struct DictionaryRow: View {
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
     @State private var isHovering = false
+    @State private var isConfirmingDelete = false
     let item: DictionaryItem
     let showsKind: Bool
     let onEdit: () -> Void
@@ -262,7 +263,7 @@ private struct DictionaryRow: View {
                 HStack(spacing: 0) {
                     IconButton(symbol: "pencil", help: loc.t("common.edit"), action: onEdit)
                     IconButton(symbol: "trash", help: loc.t("common.delete")) {
-                        model.dictionary.delete(id: item.id)
+                        isConfirmingDelete = true
                     }
                 }
             }
@@ -279,8 +280,16 @@ private struct DictionaryRow: View {
         .accessibilityActions {
             Button(loc.t("common.edit"), action: onEdit)
             Button(loc.t("common.delete")) {
+                isConfirmingDelete = true
+            }
+        }
+        .confirmationDialog(loc.t("dictionary.delete.title"), isPresented: $isConfirmingDelete) {
+            Button(loc.t("common.delete"), role: .destructive) {
                 model.dictionary.delete(id: item.id)
             }
+            Button(loc.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(loc.t("dictionary.delete.message", item.text))
         }
     }
 }
@@ -331,6 +340,7 @@ struct DictionaryEditorSheet: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var draft: DictionaryDraft
+    @State private var isConfirmingDelete = false
 
     init(draft: DictionaryDraft) {
         _draft = State(initialValue: draft)
@@ -383,10 +393,18 @@ struct DictionaryEditorSheet: View {
         } footer: {
             if !draft.isNew {
                 Button(loc.t("common.delete")) {
-                    model.dictionary.delete(id: draft.id)
-                    dismiss()
+                    isConfirmingDelete = true
                 }
                 .buttonStyle(SecondaryButtonStyle(isDestructive: true))
+                .confirmationDialog(loc.t("dictionary.delete.title"), isPresented: $isConfirmingDelete) {
+                    Button(loc.t("common.delete"), role: .destructive) {
+                        model.dictionary.delete(id: draft.id)
+                        dismiss()
+                    }
+                    Button(loc.t("common.cancel"), role: .cancel) {}
+                } message: {
+                    Text(loc.t("dictionary.delete.message", draft.text))
+                }
             }
             Spacer()
             Button(loc.t("common.cancel")) { dismiss() }

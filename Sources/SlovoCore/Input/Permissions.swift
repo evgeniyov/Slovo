@@ -93,6 +93,18 @@ public final class Permissions: ObservableObject, PermissionsProviding {
         IsSecureEventInputEnabled()
     }
 
+    /// The end of the app's `permission.…` string key for the name System Settings gives a permission. macOS 27.3 renamed
+    /// the section that lets an app paste, and gave its old name to a separate one.
+    public nonisolated static func nameKey(
+        for kind: PermissionKind,
+        osVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> String {
+        if kind == .accessibility, (osVersion.majorVersion, osVersion.minorVersion) >= (27, 3) {
+            return "protectionOverride"
+        }
+        return kind.rawValue
+    }
+
     /// The System Settings deep link for a permission's privacy pane.
     public static func settingsURL(for kind: PermissionKind) -> URL? {
         let anchor: String

@@ -97,6 +97,12 @@ public final class AppCategoryStore: ObservableObject, AppCategoryStoring {
         storage.scheduleSave(assignments)
     }
 
+    /// Takes the items of a restored copy and writes them at once.
+    func replaceAll(_ items: [AppCategoryAssignment]) throws {
+        assignments = items
+        try storage.saveNow(assignments)
+    }
+
     public func flush() throws {
         try storage.flush()
     }

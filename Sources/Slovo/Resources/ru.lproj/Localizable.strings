@@ -67,7 +67,7 @@
 "troubleshooting.nothingHeard.detail" = "Выбранный микрофон может молчать — например, гнездо наушников без микрофона. Выберите другой в «Настройки → Основные»; панель диктовки называет микрофон, которым записывала.";
 "troubleshooting.nothingHeard.action" = "Микрофон";
 "troubleshooting.notPasted.title" = "Текст копируется, но не вставляется";
-"troubleshooting.notPasted.detail" = "Для вставки нужен универсальный доступ. Если редактор не поддерживает вставку при защищённом вводе, закройте окно с паролем и повторите диктовку или вставьте скопированный текст через ⌘V.";
+"troubleshooting.notPasted.detail" = "Для вставки нужно разрешение «%@» в Системных настройках. Если редактор не поддерживает вставку при защищённом вводе, закройте окно с паролем и повторите диктовку или вставьте скопированный текст через ⌘V.";
 "troubleshooting.notPasted.action" = "Разрешить";
 "troubleshooting.model.title" = "«Модель не скачана» или долгое «Загружаю модель…»";
 "troubleshooting.model.detail" = "Скачайте движок для своего языка в «Настройки → Распознавание». Первая диктовка после запуска загружает его — это несколько секунд.";
@@ -370,6 +370,8 @@
 "dictionary.sort.alphabetical" = "По алфавиту";
 "dictionary.search" = "Поиск";
 "dictionary.search.empty" = "Попробуйте другое слово или вкладку.";
+"dictionary.delete.title" = "Удалить запись из словаря?";
+"dictionary.delete.message" = "«%@» исчезнет из словаря.";
 "dictionary.empty.title" = "Словарь пуст";
 "dictionary.empty.message" = "Добавьте термин, например Kubernetes, или замену, например «гитхаб → GitHub».";
 "dictionary.kind.term" = "Термин";
@@ -396,6 +398,8 @@
 "snippets.quoted" = "«%@»";
 "snippets.search" = "Поиск по сниппетам";
 "snippets.search.empty" = "Ни один сниппет не подходит.";
+"snippets.delete.title" = "Удалить сниппет?";
+"snippets.delete.message" = "Сниппет «%@» и его текст будут удалены с этого Mac.";
 "snippets.empty.title" = "Сниппетов пока нет";
 "snippets.empty.message" = "Добавьте фразу-триггер и текст, который она вставит.";
 "snippets.editor.newTitle" = "Новый сниппет";
@@ -699,11 +703,23 @@
 "settings.privacy.keepAudio" = "Хранить звук диктовок";
 "settings.privacy.keepAudio.detail" = "Чтобы прослушать диктовку или распознать её заново";
 "settings.privacy.openFolder" = "Папка данных";
+"settings.privacy.saveCopy" = "Копия данных";
+"settings.privacy.saveCopy.detail" = "Словарь, сниппеты, заметки, настройки и история диктовок без звука в одном файле. Встречи в него не входят.";
+"settings.privacy.saveCopy.button" = "Сохранить копию…";
+"settings.privacy.restore" = "Восстановление";
+"settings.privacy.restore.detail" = "Slovo раз в день сохраняет словарь, сниппеты, заметки и настройки. Хранятся 7 последних копий.";
+"settings.privacy.restore.button" = "Восстановить…";
+"settings.privacy.restore.chooseFile" = "Выбрать файл…";
+"settings.privacy.restore.automatic" = "Автоматические копии";
+"settings.privacy.restore.before" = "До восстановления: %@";
+"settings.privacy.restore.confirmTitle" = "Восстановить данные из копии?";
+"settings.privacy.restore.confirmMessage" = "Копия сделана: %1$@.\nСлов и замен: %2$lld, сниппетов: %3$lld, заметок: %4$lld. Они и настройки заменят то, что есть сейчас. В историю добавится диктовок: %5$lld.\n\nСначала Slovo сохранит нынешние данные, их можно будет вернуть здесь же. Сроки хранения, доступ AI-ассистентов, запись экрана и импорт из папки «Входящие» не изменятся.";
+"settings.privacy.restore.confirm" = "Восстановить";
 "settings.privacy.deleteAll" = "Удалить всю историю";
 "settings.privacy.deleteAll.detail" = "Удаляет все диктовки и их звук. Встречи, заметки и словарь останутся.";
 "settings.privacy.deleteAll.button" = "Удалить…";
 "settings.privacy.deleteAll.confirmTitle" = "Удалить всю историю диктовок?";
-"settings.privacy.deleteAll.confirmMessage" = "С этого Mac будут удалены %@ и их звук. Отменить это нельзя.";
+"settings.privacy.deleteAll.confirmMessage" = "С этого Mac будут удалены %@ и их звук. Отменить это нельзя. Копии данных, которые вы сохранили сами, останутся.";
 "settings.privacy.deleteAll.confirm" = "Удалить всё";
 "settings.privacy.claudeOn" = "Доступ по MCP включён: расшифровки, которые читают AI-ассистенты, уходят их провайдеру.";
 "settings.privacy.claudeOn.link" = "Интеграции";
@@ -728,7 +744,7 @@
 "flowbar.stop" = "Закончить";
 "flowbar.copied" = "Скопировано — нажмите ⌘V";
 "flowbar.copied.secureInput" = "Защищённый ввод · вставьте через ⌘V";
-"flowbar.copied.accessibility" = "Скопировано · разрешите универсальный доступ";
+"flowbar.copied.accessibility" = "Скопировано · нет доступа для вставки";
 "flowbar.copied.focusChanged" = "Фокус изменился · вставьте через ⌘V";
 "flowbar.nothingHeard" = "Ничего не слышно";
 "flowbar.nothingHeard.device" = "Ничего не слышно · %@";
@@ -738,7 +754,7 @@
 "flowbar.kept.failed" = "Не распознано · запись в истории";
 "flowbar.kept.modelMissing" = "Модель не скачана · запись в истории";
 "flowbar.error.microphone" = "Нет доступа к микрофону";
-"flowbar.error.accessibility" = "Нет универсального доступа";
+"flowbar.error.accessibility" = "Нет доступа для вставки";
 "flowbar.error.inputMonitoring" = "Нет мониторинга ввода";
 "flowbar.error.model" = "Модель не скачана";
 "flowbar.error.generic" = "Что-то пошло не так";
@@ -749,6 +765,7 @@
 /* Permissions */
 "permission.microphone" = "Микрофон";
 "permission.accessibility" = "Универсальный доступ";
+"permission.protectionOverride" = "Обход защиты системы и приложений";
 "permission.inputMonitoring" = "Мониторинг ввода";
 "permission.systemAudioRecording" = "Запись системного звука";
 "permission.screenRecording" = "Запись экрана";
@@ -799,6 +816,11 @@
 
 "data.saveFailed.title" = "Изменения ещё не сохранены";
 "data.saveFailed.message" = "Не удалось записать %1$@: %2$@\nSlovo хранит изменения и повторит попытку через 30 секунд. Освободите место на диске или проверьте права на папку.";
+"data.backup.saveFailed" = "Не удалось сохранить копию";
+"data.backup.restoreFailed" = "Не удалось восстановить данные";
+"data.backup.restored.title" = "Данные восстановлены";
+"data.backup.restored.message" = "Прежние данные сохранены. Чтобы вернуть их, нажмите «Восстановить…» и выберите копию «До восстановления».";
+"data.backup.fileName" = "Копия Slovo %@";
 
 "settings.privacy.preview" = "Следующая очистка удалит";
 "settings.privacy.preview.none" = "Ничего при текущих настройках";

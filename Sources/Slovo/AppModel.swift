@@ -209,6 +209,8 @@ final class AppModel: ObservableObject {
     /// An error from an action taken inside Settings, shown by the Settings sheet: an alert
     /// on the window behind it would wait until the sheet closes.
     @Published var settingsAlert: AppAlert?
+    /// A copy that was read and checked, waiting for the user to confirm restoring it.
+    @Published var pendingRestore: SlovoBackup?
     @Published private(set) var dismissedBanners: Set<String>
     @Published private(set) var rerunningEntryIDs: Set<UUID> = []
     /// The mark-moment shortcut macOS refused at the last recording; Settings asks for
@@ -241,6 +243,7 @@ final class AppModel: ObservableObject {
     let categories: AppCategoryStore
     let meetingStore: MeetingStore
     let retention: RetentionCleaner
+    let backups: BackupStore
 
     let models: ModelManager
     let diarization: DiarizationService
@@ -304,6 +307,8 @@ final class AppModel: ObservableObject {
         categories = AppCategoryStore(directories: directories)
         meetingStore = MeetingStore(directories: directories)
         retention = RetentionCleaner(history: history, meetings: meetingStore, settings: settings)
+        backups = BackupStore(directories: directories, settings: settings, dictionary: dictionary, snippets: snippets,
+                              notes: notes, categories: categories, history: history)
 
         models = ModelManager(modelsRoot: modelsRoot)
         diarization = DiarizationService(modelsRoot: modelsRoot)
@@ -410,6 +415,7 @@ final class AppModel: ObservableObject {
         observeSaveFailures()
         dictionary.seedIfNeeded(settings: settings)
         retention.start()
+        backups.start()
         permissions.refresh()
         models.refresh()
         diarization.refresh()
@@ -449,6 +455,7 @@ final class AppModel: ObservableObject {
         focusedInput.stop()
         phoneClips.stop()
         retention.stop()
+        backups.stop()
         playback.stop()
         meetingPlayback.stop()
         // Stores also save on their own when the app terminates; saving here as well
@@ -577,6 +584,11 @@ final class AppModel: ObservableObject {
     }
 
     var microphones: [AudioInputDevice] { snapshot?.microphones ?? audioDevices.devices }
+
+    /// The system input; in screenshots, the first microphone.
+    var defaultMicrophoneUID: String? {
+        snapshot.map { $0.microphones.first?.uid } ?? audioDevices.defaultDeviceUID
+    }
 
     var isLaunchAtLoginEnabled: Bool { snapshot?.launchAtLogin ?? loginItem.isEnabled }
 
@@ -750,6 +762,57 @@ final class AppModel: ObservableObject {
     private func showHistoryDeletionFailure() {
         presentAlert(AppAlert(title: localizer.t("data.historyDeletionFailed.title"),
                               message: localizer.t("data.historyDeletionFailed.message")))
+    }
+
+    // MARK: - Copies of the user's data
+
+    /// Asks where to put one file with everything a copy can hold and writes it there.
+    func saveBackupCopy() {
+        guard snapshot == nil else { return }
+        let panel = NSSavePanel()
+        let day = Date().formatted(.iso8601.year().month().day())
+        panel.nameFieldStringValue = "\(localizer.t("data.backup.fileName", day)).json"
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            do {
+                try await backups.saveCopy(to: url)
+            } catch {
+                presentAlert(AppAlert(title: localizer.t("data.backup.saveFailed"), message: error.localizedDescription))
+            }
+        }
+    }
+
+    func pickBackupToRestore() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openBackup(at: url)
+    }
+
+    /// Reads and checks a copy, then asks for confirmation through `pendingRestore`.
+    func openBackup(at url: URL) {
+        guard snapshot == nil else { return }
+        Task {
+            do {
+                pendingRestore = try await Task.detached(priority: .userInitiated) { try SlovoBackup.load(from: url) }.value
+            } catch {
+                presentAlert(AppAlert(title: localizer.t("data.backup.restoreFailed"), message: error.localizedDescription))
+            }
+        }
+    }
+
+    func restore(_ backup: SlovoBackup) {
+        do {
+            try backups.restore(backup)
+            // The localizer keeps the language it read at launch.
+            localizer.language = settings.appLanguage
+            presentAlert(AppAlert(title: localizer.t("data.backup.restored.title"),
+                                  message: localizer.t("data.backup.restored.message")))
+        } catch {
+            presentAlert(AppAlert(title: localizer.t("data.backup.restoreFailed"), message: error.localizedDescription))
+        }
     }
 
     // MARK: - Meetings

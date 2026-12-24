@@ -648,7 +648,7 @@ private struct PrivacySettings: View {
                 PermissionRow(kind: .microphone, symbol: "mic", title: loc.t("permission.microphone"),
                               detail: loc.t("onboarding.permissions.microphone.detail"))
                 RowDivider()
-                PermissionRow(kind: .accessibility, symbol: "accessibility", title: loc.t("permission.accessibility"),
+                PermissionRow(kind: .accessibility, symbol: "accessibility", title: loc.permissionName(.accessibility),
                               detail: loc.t("onboarding.permissions.accessibility.detail"))
                 RowDivider()
                 PermissionRow(kind: .inputMonitoring, symbol: "keyboard", title: loc.t("permission.inputMonitoring"),
@@ -686,6 +686,31 @@ private struct PrivacySettings: View {
                     .buttonStyle(SecondaryButtonStyle())
                 }
                 RowDivider()
+                SettingsRow(loc.t("settings.privacy.saveCopy"), detail: loc.t("settings.privacy.saveCopy.detail")) {
+                    Button(loc.t("settings.privacy.saveCopy.button")) {
+                        model.saveBackupCopy()
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+                RowDivider()
+                SettingsRow(loc.t("settings.privacy.restore"), detail: loc.t("settings.privacy.restore.detail")) {
+                    Button(loc.t("settings.privacy.restore.button")) {
+                        MenuPresenter.show(restoreEntries())
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+                .alert(loc.t("settings.privacy.restore.confirmTitle"),
+                       isPresented: Binding(get: { model.pendingRestore != nil }, set: { if !$0 { model.pendingRestore = nil } }),
+                       presenting: model.pendingRestore) { backup in
+                    Button(loc.t("settings.privacy.restore.confirm"), role: .destructive) {
+                        model.restore(backup)
+                    }
+                    Button(loc.t("common.cancel"), role: .cancel) {}
+                } message: { backup in
+                    Text(loc.t("settings.privacy.restore.confirmMessage", dateTime(backup.createdAt), backup.dictionary.count,
+                               backup.snippets.count, backup.notes.count, model.backups.historyToAdd(from: backup).count))
+                }
+                RowDivider()
                 SettingsRow(loc.t("settings.privacy.deleteAll"), detail: loc.t("settings.privacy.deleteAll.detail")) {
                     Button(loc.t("settings.privacy.deleteAll.button")) {
                         isConfirmingDelete = true
@@ -703,6 +728,25 @@ private struct PrivacySettings: View {
         } message: {
             Text(loc.t("settings.privacy.deleteAll.confirmMessage", loc.plural("plural.dictations", model.historyEntries.count)))
         }
+    }
+
+    /// A file of the user's choice, then the copies in the data folder, newest first.
+    private func restoreEntries() -> [MenuEntry] {
+        var entries: [MenuEntry] = [.action(loc.t("settings.privacy.restore.chooseFile")) { model.pickBackupToRestore() }]
+        let copies = model.backups.automaticCopies()
+        if !copies.isEmpty {
+            entries += [.separator, .header(loc.t("settings.privacy.restore.automatic"))]
+        }
+        entries += copies.map { copy in
+            .action(copy.isBeforeRestore ? loc.t("settings.privacy.restore.before", dateTime(copy.date)) : loc.longDate(copy.date)) {
+                model.openBackup(at: copy.url)
+            }
+        }
+        return entries
+    }
+
+    private func dateTime(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .long, time: .shortened).locale(loc.locale))
     }
 
     private var localCard: some View {

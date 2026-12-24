@@ -222,7 +222,7 @@ private struct PermissionsStep: View {
                 PermissionRow(kind: .microphone, symbol: "mic", title: loc.t("permission.microphone"),
                               detail: loc.t("onboarding.permissions.microphone.detail"))
                 RowDivider()
-                PermissionRow(kind: .accessibility, symbol: "accessibility", title: loc.t("permission.accessibility"),
+                PermissionRow(kind: .accessibility, symbol: "accessibility", title: loc.permissionName(.accessibility),
                               detail: loc.t("onboarding.permissions.accessibility.detail"))
                 RowDivider()
                 PermissionRow(kind: .inputMonitoring, symbol: "keyboard", title: loc.t("permission.inputMonitoring"),

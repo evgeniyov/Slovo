@@ -35,6 +35,13 @@ public struct AudioInputDevice: Codable, Hashable, Sendable, Identifiable {
         self.uid = uid
         self.name = name
     }
+
+    /// The microphone a recording would use: the chosen one while it is connected, otherwise
+    /// the system input. Nil when neither is in the list. An empty `chosenUID` means the
+    /// system input.
+    public static func active(chosenUID: String, defaultUID: String?, in devices: [AudioInputDevice]) -> AudioInputDevice? {
+        devices.first { $0.uid == chosenUID } ?? devices.first { $0.uid == defaultUID }
+    }
 }
 
 /// A finished microphone recording: 16 kHz mono Float32 samples.

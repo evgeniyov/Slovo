@@ -69,10 +69,7 @@ private struct StudioTopBar: View {
     }
 
     private var activeMicrophoneName: String {
-        if microphoneUID.isEmpty {
-            return model.microphones.first?.name ?? loc.t("settings.general.microphone.default")
-        }
-        return model.microphones.first(where: { $0.uid == microphoneUID })?.name
+        AudioInputDevice.active(chosenUID: microphoneUID, defaultUID: model.defaultMicrophoneUID, in: model.microphones)?.name
             ?? loc.t("settings.general.microphone.default")
     }
 
