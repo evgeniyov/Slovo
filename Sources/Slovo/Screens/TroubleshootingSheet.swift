@@ -37,12 +37,6 @@ struct TroubleshootingSheet: View {
         ]
     }
 
-    private func detail(of problem: Problem) -> String {
-        let key = "troubleshooting.\(problem.id).detail"
-        // Pasting is the one whose text names its System Settings section.
-        return problem.status == .accessibility ? loc.t(key, loc.permissionName(.accessibility)) : loc.t(key)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
@@ -68,7 +62,7 @@ struct TroubleshootingSheet: View {
                                     Text(loc.t("troubleshooting.\(problem.id).title"))
                                         .font(theme.headlineFont)
                                         .foregroundStyle(theme.textPrimary)
-                                    Text(detail(of: problem))
+                                    Text(loc.t("troubleshooting.\(problem.id).detail"))
                                         .font(theme.captionFont)
                                         .foregroundStyle(theme.textSecondary)
                                         .fixedSize(horizontal: false, vertical: true)

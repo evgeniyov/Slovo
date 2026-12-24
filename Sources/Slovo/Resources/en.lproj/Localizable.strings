@@ -67,7 +67,7 @@
 "troubleshooting.nothingHeard.detail" = "The chosen microphone may be silent, like a headphone jack without a microphone. Pick another one in Settings → General; the Flow bar names the microphone it used.";
 "troubleshooting.nothingHeard.action" = "Microphone";
 "troubleshooting.notPasted.title" = "The text is copied but not pasted";
-"troubleshooting.notPasted.detail" = "Pasting needs the “%@” permission in System Settings. If the editor does not support insertion during Secure Input, close the password window and dictate again, or press ⌘V to paste the copied text.";
+"troubleshooting.notPasted.detail" = "Pasting needs a permission in System Settings, named below. If the editor does not support insertion during Secure Input, close the password window and dictate again, or press ⌘V to paste the copied text.";
 "troubleshooting.notPasted.action" = "Allow";
 "troubleshooting.model.title" = "“Model not downloaded” or a long “Loading model…”";
 "troubleshooting.model.detail" = "Download the engine for your language in Settings → Recognition. The first dictation after launch loads it, which takes a few seconds.";
