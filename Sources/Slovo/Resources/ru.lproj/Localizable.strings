@@ -399,7 +399,7 @@
 "snippets.search" = "Поиск по сниппетам";
 "snippets.search.empty" = "Ни один сниппет не подходит.";
 "snippets.delete.title" = "Удалить сниппет?";
-"snippets.delete.message" = "Сниппет «%@» и его текст будут удалены с этого Mac.";
+"snippets.delete.message" = "Сниппет «%@» будет удалён. В автоматических копиях данных он может ещё остаться.";
 "snippets.empty.title" = "Сниппетов пока нет";
 "snippets.empty.message" = "Добавьте фразу-триггер и текст, который она вставит.";
 "snippets.editor.newTitle" = "Новый сниппет";
@@ -458,7 +458,7 @@
 "scratchpad.editorPlaceholder" = "Начните печатать или диктовать…";
 "scratchpad.edited" = "Изменено: %@";
 "scratchpad.delete.title" = "Удалить заметку?";
-"scratchpad.delete.message" = "Заметка будет удалена с этого Mac.";
+"scratchpad.delete.message" = "Заметка будет удалена. В автоматических копиях данных она может ещё остаться.";
 
 /* Keyboard shortcuts */
 "shortcuts.hold" = "Диктовка";
@@ -707,7 +707,7 @@
 "settings.privacy.saveCopy.detail" = "Словарь, сниппеты, заметки, настройки и история диктовок без звука в одном файле. Встречи в него не входят.";
 "settings.privacy.saveCopy.button" = "Сохранить копию…";
 "settings.privacy.restore" = "Восстановление";
-"settings.privacy.restore.detail" = "Slovo раз в день сохраняет словарь, сниппеты, заметки и настройки. Хранятся 7 последних копий.";
+"settings.privacy.restore.detail" = "Slovo раз в день сохраняет словарь, сниппеты, заметки и настройки. Хранятся 7 последних копий и 3 копии, сделанные перед восстановлением.";
 "settings.privacy.restore.button" = "Восстановить…";
 "settings.privacy.restore.chooseFile" = "Выбрать файл…";
 "settings.privacy.restore.automatic" = "Автоматические копии";

@@ -770,7 +770,7 @@ final class AppModel: ObservableObject {
     func saveBackupCopy() {
         guard snapshot == nil else { return }
         let panel = NSSavePanel()
-        let day = Date().formatted(.iso8601.year().month().day())
+        let day = Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         panel.nameFieldStringValue = "\(localizer.t("data.backup.fileName", day)).json"
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true

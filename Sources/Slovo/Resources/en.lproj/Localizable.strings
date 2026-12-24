@@ -399,7 +399,7 @@
 "snippets.search" = "Search snippets";
 "snippets.search.empty" = "No snippet matches this search.";
 "snippets.delete.title" = "Delete this snippet?";
-"snippets.delete.message" = "The snippet “%@” and its text will be removed from this Mac.";
+"snippets.delete.message" = "The snippet “%@” will be deleted. Automatic copies of your data may still have it.";
 "snippets.empty.title" = "No snippets yet";
 "snippets.empty.message" = "Add a trigger phrase and the text it should become.";
 "snippets.editor.newTitle" = "New snippet";
@@ -458,7 +458,7 @@
 "scratchpad.editorPlaceholder" = "Start typing or dictate…";
 "scratchpad.edited" = "Edited %@";
 "scratchpad.delete.title" = "Delete this note?";
-"scratchpad.delete.message" = "The note will be removed from this Mac.";
+"scratchpad.delete.message" = "The note will be deleted. Automatic copies of your data may still have it.";
 
 /* Keyboard shortcuts */
 "shortcuts.hold" = "Dictate";
@@ -707,7 +707,7 @@
 "settings.privacy.saveCopy.detail" = "Dictionary, snippets, notes, settings and dictation history without audio in one file. Meetings are not included.";
 "settings.privacy.saveCopy.button" = "Save a Copy…";
 "settings.privacy.restore" = "Restore";
-"settings.privacy.restore.detail" = "Slovo saves the dictionary, snippets, notes and settings once a day and keeps the last 7 copies.";
+"settings.privacy.restore.detail" = "Slovo saves the dictionary, snippets, notes and settings once a day. It keeps the last 7 copies and 3 made before restoring.";
 "settings.privacy.restore.button" = "Restore…";
 "settings.privacy.restore.chooseFile" = "Choose a File…";
 "settings.privacy.restore.automatic" = "Automatic copies";
