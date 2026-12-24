@@ -87,6 +87,23 @@ final class FoundationLocalizationTests: XCTestCase {
         }
     }
 
+    /// The Flow bar replaces a service message over 48 characters with "Something went wrong".
+    func testFlowBarMessagesFitTheFlowBar() throws {
+        for language in ["en", "ru"] {
+            for (path, prefix) in [("SlovoCore", "dictation.error.partialRecording"), ("Slovo", "flowbar.kept.")] {
+                let name = path == "Slovo" ? "Localizable" : "Dictation"
+                let file = sourcesRoot.appendingPathComponent("\(path)/Resources/\(language).lproj/\(name).strings")
+                let table = try XCTUnwrap(PropertyListSerialization.propertyList(
+                    from: Data(contentsOf: file), format: nil) as? [String: String])
+                let messages = table.filter { $0.key.hasPrefix(prefix) }
+                XCTAssertGreaterThanOrEqual(messages.count, 2)
+                for (key, text) in messages {
+                    XCTAssertLessThanOrEqual(text.count, 48, "\(language) \(key)")
+                }
+            }
+        }
+    }
+
     func testAppKeysAreUsedInCode() throws {
         let appRoot = sourcesRoot.appendingPathComponent("Slovo", isDirectory: true)
         let tables = try stringTables().filter {

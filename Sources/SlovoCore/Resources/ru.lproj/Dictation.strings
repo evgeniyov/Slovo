@@ -22,5 +22,5 @@
 "dictation.model.missingFiles" = "Не хватает файлов: %@.";
 "dictation.model.incompleteFiles" = "Файлы скачаны не полностью: %@.";
 "dictation.model.downloadUnfinished" = "Скачивание не завершилось.";
-"dictation.error.partialRecording" = "Часть аудио с микрофона потеряна. Текст диктовки может быть неполным.";
-"dictation.error.partialRecordingCopied" = "Часть аудио с микрофона потеряна. Неполный текст скопирован в буфер обмена.";
+"dictation.error.partialRecording" = "Часть звука потеряна · проверьте текст";
+"dictation.error.partialRecordingCopied" = "Часть звука потеряна · вставьте через ⌘V";

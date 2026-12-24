@@ -782,23 +782,28 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(history.entries.count, 1)
     }
 
-    func testMissingModelShowsModelFailure() async {
+    func testMissingModelKeepsTheRecording() async throws {
         engines.unavailable[.gigaamRNNT] = .notDownloaded(downloadBytes: 1)
         await dictate()
 
-        XCTAssertEqual(controller.state, .message(.failure(.modelMissing(.gigaamRNNT))))
-        XCTAssertTrue(history.entries.isEmpty)
-        XCTAssertTrue(recordedFiles().isEmpty)
+        XCTAssertEqual(controller.state, .message(.keptInHistory(.modelMissing(.gigaamRNNT))))
+        XCTAssertEqual(history.entries.count, 1)
+        XCTAssertTrue(try XCTUnwrap(history.entries.first).isUnrecognized)
+        XCTAssertEqual(recordedFiles().count, 1)
     }
 
-    func testEngineErrorShowsEngineFailure() async {
+    func testEngineErrorKeepsTheRecording() async throws {
         engine.error.value = SlovoError("decoder failed")
         await dictate()
 
-        XCTAssertEqual(controller.state, .message(.failure(.engineFailed("decoder failed"))))
+        XCTAssertEqual(controller.state, .message(.keptInHistory(.engineFailed("decoder failed"))))
         XCTAssertTrue(inserter.inserted.isEmpty)
-        XCTAssertTrue(history.entries.isEmpty)
-        XCTAssertTrue(recordedFiles().isEmpty)
+        XCTAssertEqual(history.entries.count, 1)
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertTrue(entry.isUnrecognized)
+        XCTAssertEqual(entry.appName, "Slack")
+        XCTAssertEqual(entry.duration, 1)
+        XCTAssertEqual(recordedFiles().count, 1)
     }
 
     func testLoadingModelIsShownUntilTheEngineIsReady() async {
@@ -950,6 +955,22 @@ final class DictationControllerTests: XCTestCase {
     func testPasteLastTranscriptWithoutTextDoesNothing() async {
         await controller.pasteLastTranscript()
         XCTAssertTrue(inserter.inserted.isEmpty)
+    }
+
+    func testPasteLastSkipsARecordingWithoutText() async {
+        await dictate()
+        engine.error.value = SlovoError("decoder failed")
+        await dictate()
+        XCTAssertEqual(history.entries.first?.isUnrecognized, true)
+        XCTAssertEqual(controller.lastTranscript, "привет мир")
+        XCTAssertTrue(controller.hasLastDelivery)
+
+        await controller.pasteLastTranscript()
+        XCTAssertEqual(inserter.inserted, ["привет мир", "привет мир"])
+
+        history.entries.removeLast()
+        XCTAssertNil(controller.lastTranscript)
+        XCTAssertFalse(controller.hasLastDelivery)
     }
 
     func testRerunReplacesEntryText() async throws {

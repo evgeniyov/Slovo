@@ -132,6 +132,10 @@
 "home.action.rerun" = "Transcribe again with another engine";
 "home.action.rerunWith" = "Transcribe again with %@";
 "home.action.delete" = "Delete";
+"home.action.recognize" = "Transcribe";
+"home.unrecognized" = "Not transcribed";
+"home.delete.title" = "Delete this dictation?";
+"home.delete.message" = "The dictation and its audio will be removed from this Mac.";
 "home.rerun.header" = "Transcribe again with";
 "home.rerun.unavailable" = "%@ — not ready";
 "home.rerun.noAudio" = "The recording was not kept, so it cannot be transcribed again";
@@ -725,6 +729,9 @@
 "flowbar.nothingHeard.device" = "Nothing heard · %@";
 "flowbar.loadingModel" = "Loading model…";
 "flowbar.meetingInProgress" = "Meeting recording in progress";
+"flowbar.kept.cancelled" = "Cancelled · recording is in History";
+"flowbar.kept.failed" = "Not transcribed · recording is in History";
+"flowbar.kept.modelMissing" = "No model · recording is in History";
 "flowbar.error.microphone" = "Microphone access is off";
 "flowbar.error.accessibility" = "Accessibility access is off";
 "flowbar.error.inputMonitoring" = "Input Monitoring is off";

@@ -463,6 +463,12 @@ final class AppModel: ObservableObject {
         showMainWindow()
     }
 
+    func openHistory() {
+        homeTab = .history
+        selectedScreen = .home
+        showMainWindow()
+    }
+
     func openLanguage(_ tab: LanguageTab) {
         languageTab = tab
         selectedScreen = .language
@@ -612,6 +618,14 @@ final class AppModel: ObservableObject {
     /// Engines other than `engine` whose models can run now, for "re-run with".
     func readyEngines(excluding engine: EngineID?) -> [EngineID] {
         EngineID.transcriptionEngines.filter { $0 != engine && modelStatus($0).isUsable }
+    }
+
+    /// The engine that transcribes a recording kept without text: the one dictation uses for
+    /// its language, or any other that is ready.
+    func recognitionEngine(for entry: HistoryEntry) -> EngineID? {
+        let ready = readyEngines(excluding: nil)
+        let preferred = engines.engineID(for: .dictation(entry.languageMode))
+        return ready.contains(preferred) ? preferred : ready.first
     }
 
     /// Any speech or speaker model currently downloading, for the sidebar and top bar.

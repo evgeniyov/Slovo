@@ -132,6 +132,10 @@
 "home.action.rerun" = "Распознать другим движком";
 "home.action.rerunWith" = "Распознать заново: %@";
 "home.action.delete" = "Удалить";
+"home.action.recognize" = "Распознать";
+"home.unrecognized" = "Не распознано";
+"home.delete.title" = "Удалить диктовку?";
+"home.delete.message" = "Диктовка и её звук будут удалены с этого Mac.";
 "home.rerun.header" = "Распознать заново движком";
 "home.rerun.unavailable" = "%@ — не готов";
 "home.rerun.noAudio" = "Запись не сохранилась, распознать заново нельзя";
@@ -725,6 +729,9 @@
 "flowbar.nothingHeard.device" = "Ничего не слышно · %@";
 "flowbar.loadingModel" = "Загружаем модель…";
 "flowbar.meetingInProgress" = "Идёт запись встречи";
+"flowbar.kept.cancelled" = "Отменено · запись в истории";
+"flowbar.kept.failed" = "Не распознано · запись в истории";
+"flowbar.kept.modelMissing" = "Модель не скачана · запись в истории";
 "flowbar.error.microphone" = "Нет доступа к микрофону";
 "flowbar.error.accessibility" = "Нет универсального доступа";
 "flowbar.error.inputMonitoring" = "Нет мониторинга ввода";

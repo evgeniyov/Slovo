@@ -439,6 +439,10 @@ struct FlowBarView: View {
             model.openSettings(.general)
         } else if case .copied(.accessibilityMissing) = message {
             model.permissions.openSystemSettings(for: .accessibility)
+        } else if case .keptInHistory(.modelMissing) = message {
+            model.openSettings(.recognition)
+        } else if case .keptInHistory = message {
+            model.openHistory()
         } else if case let .failure(failure) = message {
             if let permission = failure.permission {
                 model.permissions.openSystemSettings(for: permission)
@@ -724,12 +728,15 @@ struct FlowBarContent: View {
     }
 
     private func isFailure(_ message: FlowMessage) -> Bool {
-        if case .failure = message { return true }
-        return false
+        switch message {
+        case .failure, .keptInHistory(.some): return true
+        case .copied, .nothingHeard, .blockedByMeeting, .keptInHistory(nil): return false
+        }
     }
 
     private func isActionable(_ message: FlowMessage) -> Bool {
         if case .nothingHeard = message { return true }
+        if case .keptInHistory = message { return true }
         if case .copied(.accessibilityMissing) = message { return true }
         guard case let .failure(failure) = message else { return false }
         if failure.permission != nil { return true }
@@ -742,7 +749,8 @@ struct FlowBarContent: View {
         case .copied: return "doc.on.clipboard"
         case .nothingHeard: return "mic.slash"
         case .blockedByMeeting: return "person.2.wave.2"
-        case .failure: return "exclamationmark.triangle.fill"
+        case .keptInHistory(nil): return "clock.arrow.circlepath"
+        case .failure, .keptInHistory: return "exclamationmark.triangle.fill"
         }
     }
 
@@ -755,6 +763,9 @@ struct FlowBarContent: View {
         case .nothingHeard:
             return nothingHeardDevice.map { loc.t("flowbar.nothingHeard.device", $0) } ?? loc.t("flowbar.nothingHeard")
         case .blockedByMeeting: return loc.t("flowbar.meetingInProgress")
+        case .keptInHistory(nil): return loc.t("flowbar.kept.cancelled")
+        case .keptInHistory(.modelMissing): return loc.t("flowbar.kept.modelMissing")
+        case .keptInHistory: return loc.t("flowbar.kept.failed")
         case let .failure(failure):
             switch failure {
             case .microphoneDenied: return loc.t("flowbar.error.microphone")

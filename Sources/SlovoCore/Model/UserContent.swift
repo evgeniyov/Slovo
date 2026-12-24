@@ -67,6 +67,13 @@ public struct HistoryEntry: Codable, Hashable, Sendable, Identifiable {
         outputMode = (try? container.decodeIfPresent(DictationOutputMode.self, forKey: .outputMode)) ?? .text
     }
 
+    /// True for a recording kept after its dictation failed or was cancelled: it has audio
+    /// but no text until it is transcribed again. Text dictations always have text, so this
+    /// needs no stored field, and older versions of Slovo read such an entry too.
+    public var isUnrecognized: Bool {
+        text.isEmpty && outputMode == .text
+    }
+
     /// Words split on whitespace, the count history entries and insights use.
     public static func countWords(in text: String) -> Int {
         text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count

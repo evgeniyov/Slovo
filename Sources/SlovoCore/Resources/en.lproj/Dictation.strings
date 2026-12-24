@@ -22,5 +22,5 @@
 "dictation.model.missingFiles" = "Missing files: %@.";
 "dictation.model.incompleteFiles" = "Incomplete files: %@.";
 "dictation.model.downloadUnfinished" = "The download did not finish.";
-"dictation.error.partialRecording" = "Some microphone audio was lost. The transcript may be incomplete.";
-"dictation.error.partialRecordingCopied" = "Some microphone audio was lost. The partial transcript was copied to the clipboard.";
+"dictation.error.partialRecording" = "Some audio was lost · check the text";
+"dictation.error.partialRecordingCopied" = "Some audio was lost · press ⌘V to paste";

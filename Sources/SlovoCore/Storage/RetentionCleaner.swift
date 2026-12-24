@@ -73,8 +73,9 @@ public final class RetentionCleaner {
 
     private func plan(now: Date) -> Plan {
         let historyEntries = history.entries
-        let entries = Self.expiredEntryIDs(historyEntries, keep: settings.keepHistory, now: now)
-        let expiredEntryIDs = Set(entries)
+        // An unrecognized recording is nothing but its audio, so its entry goes with the audio.
+        let expiredEntryIDs = Set(Self.expiredEntryIDs(historyEntries, keep: settings.keepHistory, now: now))
+            .union(Self.expiredEntryIDs(historyEntries.filter(\.isUnrecognized), keep: settings.keepDictationAudio, now: now))
         let audioOnly = Self.expiredAudioIDs(historyEntries, keep: settings.keepDictationAudio, now: now)
             .filter { !expiredEntryIDs.contains($0) }
         let audioIDs = expiredEntryIDs.union(audioOnly)
@@ -88,7 +89,7 @@ public final class RetentionCleaner {
             if !meetingTracksOnly { urls.append(meetings.screenRecordingURL(for: id)) }
             return (id, urls.filter { FileManager.default.fileExists(atPath: $0.path) })
         }
-        return Plan(entries: entries, audioOnly: audioOnly, dictationFiles: dictationFiles,
+        return Plan(entries: Array(expiredEntryIDs), audioOnly: audioOnly, dictationFiles: dictationFiles,
                     orphans: orphanedRecordings(referencedBy: historyEntries, now: now),
                     meetingTracksOnly: meetingTracksOnly, meetingFiles: meetingFiles)
     }

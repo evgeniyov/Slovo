@@ -140,7 +140,8 @@ Slovo's data folder or preferences is ever written by that process.
   Recording continues after release. Tap again to stop. The maximum duration is
   configurable and defaults to 6 minutes. The Flow bar counts down the last 30 s.
 - Esc while recording cancels (nothing is transcribed or inserted). Esc also
-  cancels a dictation that is still being transcribed.
+  cancels a dictation that is still being transcribed. A cancelled recording of
+  10 s or more is kept in history without text (see 4.3, step 4).
 - Paste last transcript: Control+Command+V by default (Carbon
   `RegisterEventHotKey`, needs no permission), configurable.
 - Implementation: one listen-only `CGEventTap` for `flagsChanged` and `keyDown`,
@@ -271,6 +272,11 @@ Slovo's data folder or preferences is ever written by that process.
 4. Save a history entry (text, raw engine text, engine id, language mode, app
    bundle id and name, category, duration, word count, fixes count, audio file
    name) and keep the WAV for playback according to retention settings.
+   When transcription fails or times out, or a recording of 10 s or more is
+   cancelled (also by quitting), the entry is saved with its audio and empty
+   text. Home shows it as "Not transcribed" with a button to transcribe it.
+   Practice and silent recordings, and "keep audio: never", keep nothing.
+   Retention removes such an entry together with its audio.
 
 ### 4.4 Flow bar
 

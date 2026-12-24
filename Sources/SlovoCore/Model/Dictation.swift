@@ -88,6 +88,9 @@ public enum FlowMessage: Equatable, Sendable {
     case nothingHeard
     case blockedByMeeting
     case failure(DictationFailure)
+    /// No text was delivered, but the recording is in history and can be transcribed there.
+    /// The failure is nil when the user cancelled.
+    case keptInHistory(DictationFailure?)
 }
 
 /// The dictation state the Flow bar, menu bar and screens render.

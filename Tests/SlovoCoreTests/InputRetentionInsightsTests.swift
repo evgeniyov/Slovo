@@ -81,6 +81,39 @@ final class InputRetentionInsightsTests: XCTestCase {
         XCTAssertEqual(RetentionCleaner.expiredMeetingAudioIDs(all, keep: .afterTranscription, now: now), all.map(\.id))
     }
 
+    func testUnrecognizedRecordingGoesWithItsAudio() throws {
+        let directories = AppDirectories(base: temporary)
+        let history = HistoryStore(directories: directories)
+        let settings = AppSettings(defaults: defaults)
+        settings.keepHistory = .forever
+        settings.keepDictationAudio = .days7
+        var old = entry(age: 8 * day, audio: "2026-09-02/old.wav", words: 0)
+        old.text = ""
+        var fresh = entry(age: day, audio: "2026-09-09/fresh.wav", words: 0)
+        fresh.text = ""
+        let transcribed = entry(age: 8 * day, audio: "2026-09-02/text.wav")
+        for item in [old, fresh, transcribed] {
+            let url = directories.recordingURL(relativePath: try XCTUnwrap(item.audioFileName))
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1, 2, 3]).write(to: url)
+            history.add(item)
+        }
+        let cleaner = RetentionCleaner(history: history, meetings: FakeMeetingStore(meetings: []), settings: settings)
+        XCTAssertEqual(cleaner.preview(now: now), RetentionPreview(entries: 1, dictationAudio: 2, audioBytes: 6))
+        XCTAssertEqual(cleaner.run(now: now), RetentionReport(removedEntries: 1, removedDictationAudio: 2))
+        XCTAssertEqual(history.entries.map(\.id), [fresh.id, transcribed.id])
+        XCTAssertNotNil(history.audioURL(for: fresh))
+        XCTAssertNil(history.audioURL(for: old))
+    }
+
+    func testInsightsIgnoreUnrecognizedRecordings() {
+        let spoken = entry(age: 3600, words: 100, duration: 60)
+        var failed = entry(age: 2 * day, words: 0, duration: 900)
+        failed.text = ""
+        XCTAssertEqual(InsightsCalculator.compute(entries: [spoken, failed], now: now),
+                       InsightsCalculator.compute(entries: [spoken], now: now))
+    }
+
     func testRunAppliesSettingsToStores() throws {
         let directories = AppDirectories(base: temporary)
         try directories.createFolders()

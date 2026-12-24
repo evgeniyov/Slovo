@@ -133,6 +133,19 @@ private struct RenderSession {
 
         reset()
         model.selectedScreen = .home
+        if var kept = model.snapshot?.history[1] {
+            kept.text = ""
+            kept.rawText = ""
+            kept.wordCount = 0
+            kept.fixesCount = 0
+            kept.duration = 312
+            model.snapshot?.history[1] = kept
+            model.snapshot?.hoveredRowID = kept.id
+        }
+        window("screen-home-unrecognized")
+
+        reset()
+        model.selectedScreen = .home
         model.homeTab = .insights
         window("screen-insights")
 
@@ -359,7 +372,12 @@ private struct RenderSession {
             ("meeting", .message(.blockedByMeeting), nil, false),
             ("error-microphone", .message(.failure(.microphoneDenied)), nil, false),
             ("error-model", .message(.failure(.modelMissing(.gigaamRNNT))), nil, false),
-            ("error-generic", .message(.failure(.engineFailed(""))), nil, false)
+            ("error-generic", .message(.failure(.engineFailed(""))), nil, false),
+            ("error-partial", .message(.failure(.recordingFailed(
+                CoreStrings.string("dictation.error.partialRecordingCopied", table: .dictation)))), nil, false),
+            ("kept-cancelled", .message(.keptInHistory(nil)), nil, false),
+            ("kept-failed", .message(.keptInHistory(.engineFailed(""))), nil, false),
+            ("kept-model", .message(.keptInHistory(.modelMissing(.gigaamRNNT))), nil, false)
         ]
         for item in states {
             render("flowbar-\(item.name)", width: FlowBarController.panelSize.width,

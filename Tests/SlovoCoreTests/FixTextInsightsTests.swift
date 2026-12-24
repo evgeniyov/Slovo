@@ -80,7 +80,7 @@ final class FixTextInsightsTests: XCTestCase {
 
 final class InsightsTimeSavedTests: XCTestCase {
     private func entry(words: Int, duration: TimeInterval) -> HistoryEntry {
-        HistoryEntry(date: Date(timeIntervalSinceReferenceDate: 800_000_000), text: "", rawText: "", engineID: .gigaamRNNT,
+        HistoryEntry(date: Date(timeIntervalSinceReferenceDate: 800_000_000), text: "text", rawText: "text", engineID: .gigaamRNNT,
                      languageMode: .mixed, appBundleID: nil, appName: nil, category: .other,
                      duration: duration, wordCount: words, fixesCount: 0, audioFileName: nil)
     }

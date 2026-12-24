@@ -64,6 +64,9 @@ public final class DictationController: ObservableObject {
     /// How long transcription may take, on top of the recording's own length, before the
     /// dictation is abandoned. Bundled engines need a small fraction of the audio length.
     public static let transcriptionTimeout: TimeInterval = 60
+    /// A cancelled recording at least this long is kept in history without text; a shorter
+    /// one is quicker to say again. Failed dictations are kept at any length.
+    public static let minimumKeptCancel: TimeInterval = 10
     /// Prefix of the temporary WAV files engines read; see `removeLeftoverRecordings`.
     nonisolated static let temporaryRecordingPrefix = "Slovo-"
 
@@ -85,12 +88,16 @@ public final class DictationController: ObservableObject {
     @Published public private(set) var handsFreeRemaining: TimeInterval?
     /// The newest remaining dictation, used by both the shortcut and the menu.
     public var lastTranscript: String? {
-        guard let text = dependencies.history.entries.first?.text, !text.isEmpty else { return nil }
+        guard let text = lastDelivery?.text, !text.isEmpty else { return nil }
         return text
+    }
+    /// The newest history entry that was delivered, skipping recordings kept without text.
+    private var lastDelivery: HistoryEntry? {
+        dependencies.history.entries.first { !$0.isUnrecognized }
     }
     /// True when the newest history entry can be pasted again (text or kept audio message).
     public var hasLastDelivery: Bool {
-        guard let latest = dependencies.history.entries.first else { return false }
+        guard let latest = lastDelivery else { return false }
         if !latest.text.isEmpty { return true }
         return latest.outputMode == .audioMessage && dependencies.history.audioURL(for: latest) != nil
     }
@@ -146,6 +153,8 @@ public final class DictationController: ObservableObject {
     private var isWaitingForTapDecision = false
     private var holdCheckTask: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
+    /// The recording being processed, until its delivery starts; what an abandoned dictation keeps.
+    private var undelivered: FinishedRecording?
     /// Abandons a dictation whose engine takes too long, so a load stuck behind a download
     /// or a hung engine cannot keep the Flow bar busy and refuse every new dictation.
     private var processingWatchdog: Task<Void, Never>?
@@ -233,8 +242,9 @@ public final class DictationController: ObservableObject {
             NotificationCenter.default.removeObserver(defaultsObserver)
         }
         defaultsObserver = nil
-        _ = stopRecording(sound: nil, keepAudio: false, fromTrigger: true)
+        _ = cancelRecording(sound: nil, fromTrigger: true)
         clearUnconfirmedRecording()
+        _ = keepUndelivered(minimumDuration: Self.minimumKeptCancel)
         abandonProcessing()
         if case .processing = state {
             state = .idle
@@ -282,7 +292,10 @@ public final class DictationController: ObservableObject {
         case .finish:
             finishRecording(fromTrigger: true)
         case .discard:
-            _ = stopRecording(sound: nil, keepAudio: false, fromTrigger: true)
+            // Usually a tap, but another key pressed during a long hold discards it as well.
+            if cancelRecording(sound: nil, fromTrigger: true) {
+                showMessage(.keptInHistory(nil))
+            }
         case .cancel:
             cancelDictation(fromTrigger: true)
         }
@@ -318,7 +331,7 @@ public final class DictationController: ObservableObject {
         let result: InsertionResult
         if let text = lastTranscript, !text.isEmpty {
             result = await dependencies.inserter.insert(text)
-        } else if let latest = dependencies.history.entries.first, latest.outputMode == .audioMessage,
+        } else if let latest = lastDelivery, latest.outputMode == .audioMessage,
                   let audioURL = dependencies.history.audioURL(for: latest) {
             result = await dependencies.inserter.insertFile(audioURL)
         } else {
@@ -659,19 +672,72 @@ public final class DictationController: ObservableObject {
     }
 
     private func cancelDictation(fromTrigger: Bool) {
-        if unconfirmedRecording != nil {
-            _ = stopRecording(sound: .cancel, keepAudio: false, fromTrigger: fromTrigger)
-            return
-        }
-        switch state {
-        case .recording:
-            _ = stopRecording(sound: .cancel, keepAudio: false, fromTrigger: fromTrigger)
-        case .processing:
+        let isKept: Bool
+        if state.isRecording || unconfirmedRecording != nil {
+            isKept = cancelRecording(sound: .cancel, fromTrigger: fromTrigger)
+        } else if case .processing = state {
+            isKept = keepUndelivered(minimumDuration: Self.minimumKeptCancel)
             abandonProcessing()
             state = .idle
-        case .idle, .message:
-            break
+        } else {
+            return
         }
+        if isKept {
+            showMessage(.keptInHistory(nil))
+        }
+    }
+
+    /// Stops capture without transcribing. Returns true when the recording was long enough
+    /// to keep in history.
+    private func cancelRecording(sound: SoundCue?, fromTrigger: Bool) -> Bool {
+        var elapsed: TimeInterval = 0
+        if case let .recording(info) = state {
+            elapsed = dependencies.uptime.uptime() - info.startedAt
+        }
+        // Stopping with audio waits for the device, so a short recording is just dropped.
+        let mayKeep = elapsed >= Self.minimumKeptCancel && dependencies.settings.keepDictationAudio != .never
+        guard let recording = stopRecording(sound: sound, keepAudio: mayKeep, fromTrigger: fromTrigger) else {
+            return false
+        }
+        recording.gigaam?.cancel()
+        guard recording.audio.duration >= Self.minimumKeptCancel,
+              !SpeechEnergy.isEffectivelySilent(recording.audio) else { return false }
+        return keepUnrecognized(recording)
+    }
+
+    /// Keeps the recording being processed when nothing of it was delivered yet.
+    private func keepUndelivered(minimumDuration: TimeInterval = 0) -> Bool {
+        guard let recording = undelivered, recording.audio.duration >= minimumDuration else { return false }
+        undelivered = nil
+        return keepUnrecognized(recording)
+    }
+
+    /// Saves the audio of a dictation that produced no text, with a history entry to
+    /// transcribe it from. The audio is written before this returns, as the app may be quitting.
+    private func keepUnrecognized(_ recording: FinishedRecording) -> Bool {
+        guard recording.info.target != .practice, dependencies.settings.keepDictationAudio != .never else { return false }
+        let id = UUID()
+        let date = Date()
+        let relativePath = WAVFile.relativePath(for: id, date: date)
+        do {
+            try WAVFile.write(recording.audio, to: dependencies.directories.recordingURL(relativePath: relativePath))
+        } catch {
+            log.error("Could not keep the recording: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        let languageMode = dependencies.settings.languageMode
+        dependencies.history.add(HistoryEntry(
+            id: id, date: date, text: "", rawText: "",
+            engineID: dependencies.engines.engineID(for: .dictation(languageMode)), languageMode: languageMode,
+            appBundleID: recording.app?.bundleID, appName: recording.app?.name,
+            category: recording.app.map { dependencies.categories.category(for: $0) } ?? .other,
+            duration: recording.audio.duration, wordCount: 0, fixesCount: 0, audioFileName: relativePath))
+        return true
+    }
+
+    /// Reports a dictation that failed before delivery, keeping its recording when possible.
+    private func failProcessing(_ failure: DictationFailure) {
+        showMessage(keepUndelivered() ? .keptInHistory(failure) : .failure(failure))
     }
 
     private func finishRecording(fromTrigger: Bool) {
@@ -695,6 +761,7 @@ public final class DictationController: ObservableObject {
         if !microphoneWorked {
             log.notice("Transcribing what was captured before the microphone stopped")
         }
+        undelivered = recording
         if recording.info.outputMode == .audioMessage {
             recording.gigaam?.cancel()
             state = .processing(isLoadingModel: false)
@@ -735,8 +802,8 @@ public final class DictationController: ObservableObject {
             guard !Task.isCancelled, let self, self.isCurrent(number) else { return }
             self.log.error("Dictation \(number) took longer than \(Int(limit)) s; abandoning it")
             self.processingWatchdog = nil
+            self.failProcessing(.engineFailed(CoreStrings.string("dictation.error.timedOut", table: .dictation)))
             self.abandonProcessing()
-            self.showMessage(.failure(.engineFailed(CoreStrings.string("dictation.error.timedOut", table: .dictation))))
         }
     }
 
@@ -817,7 +884,7 @@ public final class DictationController: ObservableObject {
         } catch {
             guard isCurrent(number) else { return }
             log.error("Could not write the recording: \(error.localizedDescription, privacy: .public)")
-            showMessage(.failure(.recordingFailed(error.localizedDescription)))
+            failProcessing(.recordingFailed(error.localizedDescription))
             return
         }
 
@@ -842,9 +909,9 @@ public final class DictationController: ObservableObject {
             guard isCurrent(number) else { return }
             log.error("Transcription with \(engineID.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             if let unavailable = error as? EngineUnavailableError {
-                showMessage(.failure(.modelMissing(unavailable.engineID)))
+                failProcessing(.modelMissing(unavailable.engineID))
             } else {
-                showMessage(.failure(.engineFailed(error.localizedDescription)))
+                failProcessing(.engineFailed(error.localizedDescription))
             }
             return
         }
@@ -856,6 +923,8 @@ public final class DictationController: ObservableObject {
         guard isCurrent(number) else { return }
         // The engine is done; delivering the text must not be cut short.
         stopProcessingWatchdog(number)
+        // From here the dictation adds its own entry, even when cancelled mid-paste.
+        undelivered = nil
 
         let category = target == .frontmostApp
             ? recording.app.map { dependencies.categories.category(for: $0) } ?? .other
@@ -913,7 +982,7 @@ public final class DictationController: ObservableObject {
         } catch {
             guard isCurrent(number) else { return }
             log.error("Could not write the audio message: \(error.localizedDescription, privacy: .public)")
-            showMessage(.failure(.recordingFailed(error.localizedDescription)))
+            failProcessing(.recordingFailed(error.localizedDescription))
             return
         }
         guard isCurrent(number) else {
@@ -921,6 +990,7 @@ public final class DictationController: ObservableObject {
             return
         }
         stopProcessingWatchdog(number)
+        undelivered = nil
 
         let insertion = await dependencies.inserter.insertFile(fileURL, into: recording.insertionTarget)
         guard applyInsertionResult(insertion, number: number, hasCaptureGap: recording.hasCaptureGap) else {
@@ -1019,6 +1089,7 @@ public final class DictationController: ObservableObject {
 
     private func abandonProcessing() {
         processingNumber += 1
+        undelivered = nil
         processingTask?.cancel()
         processingTask = nil
         processingWatchdog?.cancel()

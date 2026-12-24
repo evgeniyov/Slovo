@@ -59,11 +59,12 @@ final class DictationEscapeHatchTests: XCTestCase {
     private var engine: DictationFakes.Engine!
     private var history: DictationFakes.History!
     private var sounds: DictationFakes.Sounds!
+    private var uptime: DictationFakes.Uptime!
     private var controller: DictationController!
     private var gates: [DictationFakes.Gate] = []
 
     private var timedOut: FlowMessage {
-        .failure(.engineFailed(CoreStrings.string("dictation.error.timedOut", table: .dictation)))
+        .keptInHistory(.engineFailed(CoreStrings.string("dictation.error.timedOut", table: .dictation)))
     }
 
     override func setUp() async throws {
@@ -83,12 +84,13 @@ final class DictationEscapeHatchTests: XCTestCase {
         engines.base.loadStates[.gigaamRNNT] = .ready
         history = DictationFakes.History(directories: directories)
         sounds = DictationFakes.Sounds()
+        uptime = DictationFakes.Uptime()
         controller = DictationController(dependencies: .init(
             recorder: recorder, hotkeys: hotkeys, inserter: inserter, frontmostApp: DictationFakes.FrontmostApp(),
             permissions: DictationFakes.Permissions(), engines: engines, pipeline: DictationFakes.Pipeline(),
             history: history, dictionary: DictationFakes.Dictionary(), snippets: DictationFakes.Snippets(),
             notes: DictationFakes.Notes(), categories: DictationFakes.Categories(), meetings: DictationFakes.Meetings(),
-            sounds: sounds, settings: settings, directories: directories, uptime: DictationFakes.Uptime()))
+            sounds: sounds, settings: settings, directories: directories, uptime: uptime))
         controller.messageLifetime = 60
         controller.limitCheckInterval = 3_600
         controller.holdCheckDelay = 3_600
@@ -170,7 +172,8 @@ final class DictationEscapeHatchTests: XCTestCase {
         gate.open()
         try? await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(inserter.inserted.isEmpty, "the late result of an abandoned dictation is dropped")
-        XCTAssertTrue(history.entries.isEmpty)
+        XCTAssertEqual(history.entries.count, 1, "one entry per recording, whatever the engine does later")
+        XCTAssertEqual(history.entries.first?.isUnrecognized, true)
     }
 
     func testModelLoadThatTakesTooLongIsAbandoned() async {
@@ -199,6 +202,141 @@ final class DictationEscapeHatchTests: XCTestCase {
         XCTAssertEqual(controller.state, .processing(isLoadingModel: false),
                        "the load limit no longer applies once the engine is ready")
         controller.cancel()
+    }
+
+    // MARK: - Keeping what was not transcribed
+
+    /// Records `seconds` of speech and leaves the recording running.
+    private func record(seconds: Double, target: DictationTarget = .frontmostApp, amplitude: Float = 0.2,
+                        outputMode: DictationOutputMode? = nil) {
+        recorder.nextAudio = DictationFakes.speech(seconds: seconds, amplitude: amplitude)
+        controller.startHandsFree(target: target, outputMode: outputMode)
+        uptime.advance(seconds)
+    }
+
+    private var recordingCount: Int {
+        let files = FileManager.default.enumerator(at: directories.recordingsFolder, includingPropertiesForKeys: nil)
+        return files?.compactMap { $0 as? URL }.filter { !$0.hasDirectoryPath }.count ?? 0
+    }
+
+    func testCancelledLongRecordingIsKeptAndCanBeTranscribedAgain() async throws {
+        record(seconds: 12)
+        controller.handle(.cancel)
+
+        XCTAssertEqual(controller.state, .message(.keptInHistory(nil)))
+        XCTAssertEqual(sounds.played, [.start, .cancel])
+        XCTAssertEqual(history.entries.count, 1)
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertTrue(entry.isUnrecognized)
+        XCTAssertEqual(entry.duration, 12)
+        let audio = try WAVFile.read(from: XCTUnwrap(history.audioURL(for: entry)))
+        XCTAssertEqual(audio.samples.count, 12 * 16_000)
+
+        engine.error.value = SlovoError("decoder failed")
+        do {
+            try await controller.rerun(entryID: entry.id, with: .gigaamRNNT)
+            XCTFail("the engine failed")
+        } catch {}
+        XCTAssertEqual(history.entries, [entry], "a failed rerun changes nothing")
+
+        engine.error.value = nil
+        try await controller.rerun(entryID: entry.id, with: .gigaamRNNT)
+        XCTAssertEqual(history.entries.count, 1)
+        XCTAssertEqual(history.entries.first?.text, "привет мир")
+        XCTAssertEqual(history.entries.first?.wordCount, 2)
+        XCTAssertEqual(history.entries.first?.isUnrecognized, false)
+    }
+
+    func testCancelledLongDictationBeingTranscribedLeavesOneEntry() async {
+        let gate = gate()
+        engine.gate.value = gate
+        record(seconds: 12)
+        controller.finish()
+        let arrived = await DictationFakes.waitUntil { gate.arrived == 1 }
+        XCTAssertTrue(arrived)
+        controller.cancel()
+        XCTAssertEqual(controller.state, .message(.keptInHistory(nil)))
+
+        gate.open()
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(history.entries.map(\.isUnrecognized), [true])
+        XCTAssertEqual(recordingCount, 1)
+        XCTAssertTrue(inserter.inserted.isEmpty)
+    }
+
+    func testQuittingKeepsALongRecordingInEitherPhase() async {
+        controller.start()
+        record(seconds: 12)
+        controller.stop()
+        XCTAssertEqual(history.entries.map(\.isUnrecognized), [true])
+
+        controller.start()
+        engine.gate.value = gate()
+        record(seconds: 12)
+        controller.finish()
+        controller.stop()
+        XCTAssertEqual(history.entries.map(\.isUnrecognized), [true, true])
+        XCTAssertEqual(recordingCount, 2)
+        XCTAssertEqual(controller.state, .idle)
+    }
+
+    func testAnotherKeyPressedDuringALongHoldKeepsTheRecording() {
+        recorder.nextAudio = DictationFakes.speech(seconds: 12)
+        controller.handle(.begin(.pushToTalk))
+        hotkeys.isKeyDown = true
+        controller.holdCheckDue()
+        uptime.advance(12)
+        controller.handle(.discard)
+        XCTAssertEqual(history.entries.map(\.isUnrecognized), [true])
+        XCTAssertEqual(controller.state, .message(.keptInHistory(nil)))
+    }
+
+    func testCancelledLongAudioMessageIsKept() {
+        record(seconds: 12, outputMode: .audioMessage)
+        controller.cancel()
+        XCTAssertEqual(history.entries.map(\.isUnrecognized), [true])
+    }
+
+    func testCancelledShortSilentAndPracticeRecordingsLeaveNothing() {
+        record(seconds: 9)
+        controller.cancel()
+        XCTAssertEqual(controller.state, .idle, "a short cancel says nothing")
+        record(seconds: 9)
+        controller.finish()
+        controller.cancel()
+        XCTAssertEqual(controller.state, .idle)
+        record(seconds: 12, amplitude: 0)
+        controller.cancel()
+        XCTAssertEqual(controller.state, .idle)
+        record(seconds: 12, target: .practice)
+        controller.cancel()
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertTrue(history.entries.isEmpty)
+        XCTAssertEqual(recordingCount, 0)
+    }
+
+    func testNothingIsKeptWhenAudioIsNeverKept() async {
+        settings.keepDictationAudio = .never
+        record(seconds: 12)
+        controller.cancel()
+        XCTAssertEqual(controller.state, .idle)
+
+        engine.error.value = SlovoError("decoder failed")
+        record(seconds: 12)
+        controller.finish()
+        await controller.waitForProcessing()
+        XCTAssertEqual(controller.state, .message(.failure(.engineFailed("decoder failed"))))
+        XCTAssertTrue(history.entries.isEmpty)
+        XCTAssertEqual(recordingCount, 0)
+    }
+
+    func testFailedPracticeKeepsNothing() async {
+        engine.error.value = SlovoError("decoder failed")
+        record(seconds: 12, target: .practice)
+        controller.finish()
+        await controller.waitForProcessing()
+        XCTAssertEqual(controller.state, .message(.failure(.engineFailed("decoder failed"))))
+        XCTAssertTrue(history.entries.isEmpty)
     }
 
     // MARK: - Microphone lost mid-recording

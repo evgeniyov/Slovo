@@ -11,6 +11,8 @@ public enum InsightsCalculator {
     /// `i % 7`; the last column is filled up to today only.
     public static func compute(entries: [HistoryEntry], now: Date, calendar: Calendar = .current,
                                weeks: Int = 20, topAppCount: Int = 5) -> Insights {
+        // A recording without text yet would add speaking time but no words.
+        let entries = entries.filter { !$0.isUnrecognized }
         guard !entries.isEmpty else {
             return Insights(dailyWords: dailyWords(wordsByDay: [:], now: now, calendar: calendar, weeks: weeks),
                             categoryShares: categoryShares(entries: [], totalWords: 0))

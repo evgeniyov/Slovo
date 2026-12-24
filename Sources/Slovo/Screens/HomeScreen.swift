@@ -257,6 +257,7 @@ private struct HistoryRow: View {
     @Environment(\.theme) private var theme
     @State private var isHovering = false
     @State private var justCopied = false
+    @State private var isConfirmingDelete = false
     let entry: HistoryEntry
 
     private var showsActions: Bool {
@@ -273,6 +274,8 @@ private struct HistoryRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 if isAudioMessage {
                     audioMessagePill
+                } else if entry.isUnrecognized {
+                    unrecognizedLine
                 } else {
                     Text(entry.text)
                         .font(.system(size: 13.5))
@@ -293,6 +296,14 @@ private struct HistoryRow: View {
         .background(showsActions ? theme.rowHover : Color.clear)
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
+        .confirmationDialog(loc.t("home.delete.title"), isPresented: $isConfirmingDelete) {
+            Button(loc.t("common.delete"), role: .destructive) {
+                model.deleteHistoryEntry(entry.id)
+            }
+            Button(loc.t("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(loc.t("home.delete.message"))
+        }
         // The action bar appears only under the pointer; VoiceOver and keyboard users get
         // the same actions on the row itself.
         .accessibilityElement(children: .combine)
@@ -306,14 +317,14 @@ private struct HistoryRow: View {
                 copyEntry()
             }
             if entry.audioFileName != nil, !model.rerunningEntryIDs.contains(entry.id) {
-                ForEach(model.readyEngines(excluding: isAudioMessage ? nil : entry.engineID), id: \.self) { engine in
+                ForEach(model.readyEngines(excluding: entry.text.isEmpty ? nil : entry.engineID), id: \.self) { engine in
                     Button(loc.t("home.action.rerunWith", engine.displayName)) {
                         model.rerun(entry, with: engine)
                     }
                 }
             }
             Button(loc.t("home.action.delete")) {
-                model.deleteHistoryEntry(entry.id)
+                isConfirmingDelete = true
             }
         }
     }
@@ -357,12 +368,35 @@ private struct HistoryRow: View {
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(theme.panelBorder, lineWidth: 1))
     }
 
+    /// A recording kept after a failed or cancelled dictation, with the way to get its text.
+    private var unrecognizedLine: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(theme.warning)
+            Text(loc.t("home.unrecognized"))
+                .font(theme.bodyMediumFont)
+                .foregroundStyle(theme.textPrimary)
+            if entry.audioFileName != nil {
+                Button(loc.t("home.action.recognize")) {
+                    if let engine = model.recognitionEngine(for: entry) {
+                        model.rerun(entry, with: engine)
+                    } else {
+                        model.openSettings(.recognition)
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(model.rerunningEntryIDs.contains(entry.id))
+            }
+        }
+    }
+
     private var isAudioMessage: Bool {
         entry.outputMode == .audioMessage && entry.text.isEmpty
     }
 
     private func copyEntry() {
-        if isAudioMessage {
+        if entry.text.isEmpty {
             guard model.copyAudioToPasteboard(entry) else { return }
         } else {
             model.copyToPasteboard(entry.text)
@@ -381,8 +415,10 @@ private struct HistoryRow: View {
                 Text(appName)
                 separator
             }
-            Text(isAudioMessage ? loc.t("outputMode.audioMessage") : entry.engineID.displayName)
-            separator
+            if !entry.isUnrecognized {
+                Text(isAudioMessage ? loc.t("outputMode.audioMessage") : entry.engineID.displayName)
+                separator
+            }
             Text(clockText(entry.duration))
             if entry.fixesCount > 0 {
                 separator
@@ -417,7 +453,7 @@ private struct HistoryRow: View {
                        help: loc.t("home.action.copy"), tint: justCopied ? theme.success : nil) {
                 copyEntry()
             }
-            .disabled(isAudioMessage && entry.audioFileName == nil)
+            .disabled(entry.text.isEmpty && entry.audioFileName == nil)
             MenuButton(entries: rerunEntries) {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 12, weight: .medium))
@@ -428,7 +464,7 @@ private struct HistoryRow: View {
             .accessibilityLabel(loc.t("home.action.rerun"))
             .disabled(model.rerunningEntryIDs.contains(entry.id))
             IconButton(symbol: "trash", help: loc.t("home.action.delete")) {
-                model.deleteHistoryEntry(entry.id)
+                isConfirmingDelete = true
             }
         }
     }
@@ -436,7 +472,7 @@ private struct HistoryRow: View {
     private func rerunEntries() -> [MenuEntry] {
         var entries: [MenuEntry] = [.header(loc.t("home.rerun.header"))]
         for engine in EngineID.transcriptionEngines {
-            if !isAudioMessage && engine == entry.engineID {
+            if !entry.text.isEmpty && engine == entry.engineID {
                 entries.append(.action(engine.displayName, isChecked: true, isEnabled: false) {})
             } else if model.modelStatus(engine).isUsable {
                 entries.append(.action(engine.displayName) { model.rerun(entry, with: engine) })
