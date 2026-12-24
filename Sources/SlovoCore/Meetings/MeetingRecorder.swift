@@ -397,7 +397,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         self.session = nil
         state = .stopping
         let duration = duration(of: session)
-        return finalize(session, result: session.finish(), duration: duration)
+        return finalize(session, result: session.finish(), duration: duration, isQuitting: true)
     }
 
     // MARK: - Private
@@ -709,7 +709,7 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
     }
 
     private func finalize(_ session: RecordingSession, result: RecordingSession.Result,
-                          duration: TimeInterval) -> MeetingRecord? {
+                          duration: TimeInterval, isQuitting: Bool = false) -> MeetingRecord? {
         ticker?.cancel()
         ticker = nil
         stopWakeWatch()
@@ -732,6 +732,10 @@ public final class MeetingRecorder: ObservableObject, MeetingActivityProviding {
         meeting.status = .recorded
         meeting.duration = duration
         meeting.hasAudio = true
+        if isQuitting {
+            // Nothing is left running to transcribe it, so the next launch does.
+            meeting.automaticResume = .pending
+        }
         if session.systemWriter != nil, !result.heardSystemAudio {
             // Only zeros: nothing to transcribe, and the file would only take space.
             try? FileManager.default.removeItem(at: store.systemAudioURL(for: meeting.id))

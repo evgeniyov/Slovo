@@ -162,6 +162,7 @@ final class MeetingsRecorderTests: XCTestCase {
 
         let stopped = try XCTUnwrap(recorder.stopImmediately())
         XCTAssertEqual(stopped.duration, 30, accuracy: 0.001, "the sleep counts towards the length")
+        XCTAssertEqual(stopped.automaticResume, .pending, "a recording a quit ended is transcribed at the next launch")
         XCTAssertEqual(stopped.highlights.count, 3)
     }
 

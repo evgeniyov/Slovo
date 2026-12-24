@@ -53,3 +53,5 @@
 "meetings.error.mergeAcrossTracks" = "Only speakers from the same source can be merged";
 "meetings.error.speakersOnlyUnavailable" = "Speakers can be recalculated only for meetings transcribed by this version, with audio and the speaker model";
 "meetings.error.fileTooShort" = "This file is too short to be a meeting";
+"meetings.inbox.unreadable" = "The audio can’t be read: the file is damaged or its format is not supported";
+"meetings.inbox.notSaved" = "The recording couldn’t be saved. Check that the disk has free space";

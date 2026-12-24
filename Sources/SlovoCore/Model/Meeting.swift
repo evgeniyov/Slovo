@@ -404,6 +404,17 @@ public enum MeetingStatus: String, Codable, Sendable {
     case failed
 }
 
+/// What the next launch does about a first transcription that a quit or a crash cut off.
+public enum MeetingAutomaticResume: String, Codable, Sendable {
+    /// To be transcribed without being asked.
+    case pending
+    /// The one automatic attempt was started. Saved before it starts, so a file that
+    /// crashes the engine cannot crash every launch.
+    case attempted
+    /// The user cancelled the run; a quit before it wound down must not bring it back.
+    case cancelled
+}
+
 public struct MeetingSection: Codable, Hashable, Sendable, Identifiable {
     public let id: UUID
     public let name: String
@@ -463,6 +474,12 @@ public struct MeetingRecord: Codable, Hashable, Sendable, Identifiable {
     /// What Claude wrote about this meeting; nil until it writes something, and for every
     /// meeting stored before this existed. Never part of the transcript.
     public var claudeNotes: MeetingNotes?
+    /// Nil unless a transcription was cut off or cancelled, and for every meeting stored
+    /// before this existed.
+    public var automaticResume: MeetingAutomaticResume?
+    /// True for an inbox clip transcribed as a one-voice note, so an automatic resume keeps
+    /// speaker separation off as well; nil for everything else.
+    public var isVoiceNote: Bool?
 
     public init(id: UUID = UUID(), title: String, createdAt: Date = Date(), duration: TimeInterval = 0,
                 status: MeetingStatus = .recording, hasSystemAudio: Bool = false, hasAudio: Bool = true,
@@ -497,7 +514,7 @@ public struct MeetingRecord: Codable, Hashable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, title, createdAt, duration, status, hasSystemAudio, hasAudio, engineID, segments, errorMessage
         case speakers, highlights, diarization, source, audioStoredAt, formatVersion, highestSpeakerNumber
-        case claudeNotes, hasScreenRecording, sectionID
+        case claudeNotes, hasScreenRecording, sectionID, automaticResume, isVoiceNote
     }
 
     public init(from decoder: Decoder) throws {
@@ -544,6 +561,8 @@ public struct MeetingRecord: Codable, Hashable, Sendable, Identifiable {
         // Notes that say nothing are the same as no notes, so nothing empty reaches the card.
         claudeNotes = (try? container.decodeIfPresent(MeetingNotes.self, forKey: .claudeNotes))
             .flatMap { $0.isEmpty ? nil : $0 }
+        automaticResume = try? container.decodeIfPresent(MeetingAutomaticResume.self, forKey: .automaticResume)
+        isVoiceNote = try? container.decodeIfPresent(Bool.self, forKey: .isVoiceNote)
     }
 
     // MARK: - Speakers

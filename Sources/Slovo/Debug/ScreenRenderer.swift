@@ -89,6 +89,7 @@ private struct RenderSession {
         let snapshot = content ?? fixtures.full
         model.snapshot = snapshot
         model.selectedMeetingID = nil
+        model.meetingQuery = ""
         model.selectedNoteID = nil
         model.homeTab = .history
         model.languageTab = .dictionary
@@ -253,6 +254,21 @@ private struct RenderSession {
         model.snapshot?.transcriptionProgress = [fixtures.transcribingMeetingID: TranscriptionProgress(
             completedSegments: 0, totalSegments: 0, phase: .loadingSpeakerModel, overallFraction: 0)]
         window("screen-meetings-loading-model")
+
+        reset()
+        model.selectedScreen = .meetings
+        model.meetingQuery = "проектор"
+        window("screen-meetings-search")
+        model.meetingQuery = "аквариум"
+        window("screen-meetings-search-empty")
+
+        reset()
+        model.selectedScreen = .meetings
+        model.snapshot?.importingFileName = "Созвон с командой.mp4"
+        model.snapshot?.inboxFailure = InboxImporter.Failure(
+            fileName: "voice-message.m4a",
+            reason: CoreStrings.string("meetings.inbox.unreadable", table: .meetings, language: model.localizer.language))
+        window("screen-meetings-importing")
     }
 
     private mutating func renderSheets() {

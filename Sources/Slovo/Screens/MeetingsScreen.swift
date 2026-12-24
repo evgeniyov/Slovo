@@ -7,9 +7,34 @@ struct MeetingsScreen: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var loc: Localizer
     @Environment(\.theme) private var theme
+    /// What the search found, by meeting; nil while nothing is searched for.
+    @State private var hits: [UUID: MeetingSearchHit]?
+    /// The transcript line of a clicked search result, until the detail has opened it.
+    @State private var segmentToOpen: Int?
+
+    /// Everything a search depends on. The meetings compare quickly between redraws,
+    /// because unchanged transcripts share their storage.
+    private struct SearchInput: Equatable {
+        var query: String
+        var meetings: [MeetingRecord]
+        var language: AppLanguage
+    }
+
+    /// Nonisolated, so reading every transcript stays off the main actor.
+    private nonisolated static func search(_ input: SearchInput) async -> [UUID: MeetingSearchHit]? {
+        find(input)
+    }
+
+    private nonisolated static func find(_ input: SearchInput) -> [UUID: MeetingSearchHit]? {
+        MeetingSearch.hits(for: input.query, in: input.meetings, language: input.language)
+            .map { Dictionary($0.map { ($0.meetingID, $0) }, uniquingKeysWith: { first, _ in first }) }
+    }
 
     var body: some View {
-        let meetings = model.filteredMeetings
+        let input = SearchInput(query: model.meetingQuery, meetings: model.filteredMeetings, language: loc.language)
+        // An emptied field shows every meeting at once; screenshots run no tasks.
+        let hits = input.query.isEmpty ? nil : (model.snapshot == nil ? self.hits : Self.find(input))
+        let meetings = hits.map { hits in input.meetings.filter { hits[$0.id] != nil } } ?? input.meetings
         let selectedID = model.selectedMeetingID.flatMap { id in meetings.first { $0.id == id }?.id } ?? meetings.first?.id
         VStack(alignment: .leading, spacing: 18) {
             PageHeader(loc.t("sidebar.meetings"), subtitle: loc.t("meetings.subtitle")) {
@@ -30,9 +55,20 @@ struct MeetingsScreen: View {
 
             RecordingPanel(recorder: model.meetingRecorder)
 
+            if let name = model.importingFileName {
+                ImportingNotice(fileName: name)
+            }
+            if let failure = model.inboxFailure {
+                InlineNotice(symbol: "exclamationmark.triangle.fill",
+                             text: loc.t("meetings.inbox.failed", failure.fileName, failure.reason),
+                             actionTitle: loc.t("banner.dismiss")) {
+                    model.inboxImporter.dismissFailure()
+                }
+            }
+
             MeetingSectionPicker()
 
-            if meetings.isEmpty {
+            if input.meetings.isEmpty {
                 let all = model.meetingSectionFilter == .all
                 EmptyStateCard(symbol: all ? "person.2.wave.2" : "folder",
                                title: loc.t(all ? "meetings.empty.title" : "meetings.sections.empty"),
@@ -40,11 +76,24 @@ struct MeetingsScreen: View {
                 Spacer(minLength: 0)
             } else {
                 HStack(alignment: .top, spacing: 14) {
-                    MeetingList(meetings: meetings, selectedID: selectedID)
-                        .frame(width: 280)
+                    VStack(spacing: 10) {
+                        SearchField(placeholder: loc.t("meetings.search"), text: $model.meetingQuery)
+                        if !meetings.isEmpty {
+                            MeetingList(meetings: meetings, hits: hits ?? [:], selectedID: selectedID) { meeting in
+                                model.selectedMeetingID = meeting.id
+                                segmentToOpen = hits?[meeting.id]?.segment
+                            }
+                        }
+                    }
+                    .frame(width: 280)
+                    if meetings.isEmpty {
+                        EmptyStateCard(symbol: "magnifyingglass", title: loc.t("meetings.search.empty.title"),
+                                       message: loc.t("meetings.search.empty.message", input.query))
+                    }
                     if let meeting = meetings.first(where: { $0.id == selectedID }) {
                         MeetingDetail(meeting: meeting, tab: model.snapshot?.meetingDetailTab ?? .transcript,
-                                      speakerFilter: model.snapshot?.speakerFilter ?? [])
+                                      speakerFilter: model.snapshot?.speakerFilter ?? [],
+                                      segmentToOpen: $segmentToOpen)
                             .id(meeting.id)
                     }
                 }
@@ -53,6 +102,42 @@ struct MeetingsScreen: View {
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 28)
+        .task(id: input) {
+            let found = await Self.search(input)
+            if !Task.isCancelled {
+                self.hits = found
+            }
+        }
+    }
+}
+
+/// A picked file on its way to becoming a meeting: long ones take a while to convert.
+private struct ImportingNotice: View {
+    @EnvironmentObject private var loc: Localizer
+    @Environment(\.theme) private var theme
+    @Environment(\.isSnapshot) private var isSnapshot
+    let fileName: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if isSnapshot {
+                Image(systemName: "hourglass")
+                    .foregroundStyle(theme.textSecondary)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Text(loc.t("meetings.importFile.running", fileName))
+                .font(theme.captionFont)
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(theme.insetBackground, in: RoundedRectangle(cornerRadius: theme.rowCornerRadius))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -79,6 +164,7 @@ private struct ImportFileButton: View {
             Label(loc.t("meetings.importFile"), systemImage: "square.and.arrow.down")
         }
         .buttonStyle(SecondaryButtonStyle())
+        .disabled(model.importingFileName != nil)
         .help(loc.t("meetings.importFile.help"))
     }
 }
@@ -544,17 +630,19 @@ private struct RecordingPanel: View {
 }
 
 private struct MeetingList: View {
-    @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     let meetings: [MeetingRecord]
+    let hits: [UUID: MeetingSearchHit]
     let selectedID: UUID?
+    let open: (MeetingRecord) -> Void
 
     var body: some View {
         PanelScroll {
             VStack(spacing: 2) {
                 ForEach(meetings) { meeting in
-                    MeetingListRow(meeting: meeting, isSelected: meeting.id == selectedID) {
-                        model.selectedMeetingID = meeting.id
+                    MeetingListRow(meeting: meeting, snippet: hits[meeting.id]?.snippet,
+                                   isSelected: meeting.id == selectedID) {
+                        open(meeting)
                     }
                 }
             }
@@ -572,6 +660,8 @@ private struct MeetingListRow: View {
     @Environment(\.theme) private var theme
     @State private var isHovering = false
     let meeting: MeetingRecord
+    /// The place a search matched.
+    let snippet: String?
     let isSelected: Bool
     let action: () -> Void
 
@@ -590,6 +680,13 @@ private struct MeetingListRow: View {
                     .font(theme.captionFont)
                     .foregroundStyle(theme.textSecondary)
                     .lineLimit(1)
+                if let snippet {
+                    Text(snippet)
+                        .font(theme.captionFont)
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)

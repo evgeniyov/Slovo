@@ -304,11 +304,52 @@ final class MeetingsStoreTests: XCTestCase {
         XCTAssertEqual(repairedRecording.status, .recorded)
         XCTAssertEqual(repairedRecording.duration, 3, accuracy: 0.01)
         XCTAssertTrue(repairedRecording.hasAudio)
+        XCTAssertEqual(repairedRecording.automaticResume, .pending)
         XCTAssertEqual(relaunched.meeting(id: transcribing.id)?.status, .recorded)
+        XCTAssertEqual(relaunched.meeting(id: transcribing.id)?.automaticResume, .pending)
         let failed = try XCTUnwrap(relaunched.meeting(id: transcribingWithoutAudio.id))
         XCTAssertEqual(failed.status, .failed)
         XCTAssertNotNil(failed.errorMessage)
         XCTAssertEqual(MeetingStore(directories: directories).meeting(id: recording.id)?.status, .recorded)
+    }
+
+    func testOnlyACutOffFirstRunIsPutUpForAnAutomaticResume() throws {
+        let store = MeetingStore(directories: directories)
+        func add(_ title: String, _ status: MeetingStatus, _ resume: MeetingAutomaticResume? = nil) throws -> UUID {
+            var meeting = try store.create(title: title)
+            meeting.status = status
+            meeting.automaticResume = resume
+            store.update(meeting)
+            return meeting.id
+        }
+        let neverTranscribed = try add("Never transcribed", .recorded)
+        let failed = try add("Cancelled earlier", .failed)
+        let attempted = try add("Cut off twice", .transcribing, .attempted)
+        let cancelled = try add("Cancelled just before the quit", .transcribing, .cancelled)
+        try store.flush()
+
+        let relaunched = MeetingStore(directories: directories)
+
+        XCTAssertEqual(relaunched.meeting(id: neverTranscribed)?.status, .recorded)
+        XCTAssertNil(relaunched.meeting(id: neverTranscribed)?.automaticResume)
+        XCTAssertNil(relaunched.meeting(id: failed)?.automaticResume)
+        XCTAssertEqual(relaunched.meeting(id: attempted)?.status, .failed)
+        XCTAssertEqual(relaunched.meeting(id: attempted)?.errorMessage, MeetingErrors.interruptedMessage())
+        XCTAssertEqual(relaunched.meeting(id: cancelled)?.status, .failed)
+        XCTAssertEqual(relaunched.meeting(id: cancelled)?.errorMessage, MeetingErrors.cancelledMessage())
+    }
+
+    func testARecordWithoutTheResumeFieldsDecodes() throws {
+        let store = MeetingStore(directories: directories)
+        let meeting = try store.create(title: "Older build")
+        let url = store.recordURL(for: meeting.id)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        XCTAssertNil(object["automaticResume"], "nothing is written while there is nothing to say")
+        XCTAssertNil(object["isVoiceNote"])
+        XCTAssertNoThrow(try JSONDecoder().decode(MeetingRecord.self, from: JSONSerialization.data(withJSONObject: object)))
+        object["automaticResume"] = "from a later build"
+        let decoded = try JSONDecoder().decode(MeetingRecord.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(decoded.automaticResume)
     }
 
     func testAReRunCutOffByAQuitKeepsTheEarlierTranscript() throws {

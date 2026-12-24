@@ -52,6 +52,7 @@ final class InboxImporterTests: XCTestCase {
         // counts from the import instead.
         XCTAssertEqual(meeting.audioStoredAt, now)
         XCTAssertNil(meeting.source)
+        XCTAssertEqual(meeting.isVoiceNote, true)
         XCTAssertEqual(meeting.highlights, [])
         XCTAssertEqual(meeting.duration, 2, accuracy: 0.05)
         XCTAssertTrue(meeting.hasAudio)
@@ -83,6 +84,7 @@ final class InboxImporterTests: XCTestCase {
         let meeting = try XCTUnwrap(store.meetings.first)
         XCTAssertEqual(meeting.title, "Созвон с Аней")
         XCTAssertEqual(meeting.createdAt, recordedAt)
+        XCTAssertNil(meeting.isVoiceNote)
         XCTAssertEqual(meeting.source, MeetingSource(origin: .phone, device: "Demo Phone"))
         XCTAssertEqual(meeting.highlights.map(\.time), [1.5, 4.2, meeting.duration])
         XCTAssertEqual(meeting.highlights.map(\.note), ["дедлайн", nil, nil])
@@ -170,6 +172,53 @@ final class InboxImporterTests: XCTestCase {
         await importer.sweep()
         XCTAssertEqual(store.meetings.count, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: imported(name).path))
+    }
+
+    func testAFailureIsPublishedOnceAndClearsWhenTheFileIsReplaced() async throws {
+        try writeBrokenClip(named: "voice.m4a")
+        let importer = makeImporter()
+        var published: [InboxImporter.Failure] = []
+        let observation = importer.$lastFailure.compactMap { $0 }.sink { published.append($0) }
+        defer { observation.cancel() }
+
+        await importer.sweep()
+        await importer.sweep()
+
+        XCTAssertEqual(published.map(\.fileName), ["voice.m4a"])
+        XCTAssertEqual(importer.lastFailure?.reason, CoreStrings.string("meetings.inbox.unreadable", table: .meetings))
+
+        try FileManager.default.removeItem(at: inbox("voice.m4a"))
+        try writeClip(named: "voice.caf", seconds: 1, modified: Date(timeIntervalSinceNow: -60))
+        try FileManager.default.moveItem(at: inbox("voice.caf"), to: inbox("voice.m4a"))
+        await importer.sweep()
+        XCTAssertNil(importer.lastFailure)
+    }
+
+    func testAFailureClearsWhenTheFileIsRemovedAndStaysHiddenOnceDismissed() async throws {
+        try writeBrokenClip(named: "first.m4a")
+        let importer = makeImporter()
+        await importer.sweep()
+        XCTAssertNotNil(importer.lastFailure)
+        try FileManager.default.removeItem(at: inbox("first.m4a"))
+        await importer.sweep()
+        XCTAssertNil(importer.lastFailure)
+
+        try writeBrokenClip(named: "second.m4a")
+        await importer.sweep()
+        XCTAssertEqual(importer.lastFailure?.fileName, "second.m4a")
+        importer.dismissFailure()
+        await importer.sweep()
+        XCTAssertNil(importer.lastFailure)
+    }
+
+    func testAMeetingWithAClaimedClipIsLeftToTheInbox() throws {
+        let meeting = try store.create(title: "Недоимпортированная")
+        let importer = makeImporter()
+        XCTAssertFalse(importer.willFinish(meeting.id))
+        try writeClip(named: InboxImporter.claimName(for: meeting.id, name: "voice.caf"), seconds: 1, modified: Date())
+        XCTAssertTrue(importer.willFinish(meeting.id))
+        settings.inboxEnabled = false
+        XCTAssertFalse(importer.willFinish(meeting.id), "nothing sweeps the folder, so nothing will finish it")
     }
 
     func testAnImportLeavesNothingHiddenBehind() async throws {
@@ -344,6 +393,24 @@ final class InboxImporterTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testTheNameOfAPickedFileIsPublishedWhileItConverts() async throws {
+        let good = try writeManualFile(named: "good.caf", seconds: 2, modified: Date())
+        let short = try writeManualFile(named: "short.caf", seconds: 0.1, modified: Date())
+        let broken = temporary.appendingPathComponent("broken.m4a")
+        try Data("not audio at all".utf8).write(to: broken)
+        let importer = makeImporter()
+        var published: [String?] = []
+        let observation = importer.$importingFileName.dropFirst().sink { published.append($0) }
+        defer { observation.cancel() }
+
+        for url in [good, short, broken] {
+            _ = try? await importer.importPickedFile(at: url)
+            XCTAssertNil(importer.importingFileName)
+        }
+
+        XCTAssertEqual(published, ["good.caf", nil, "short.caf", nil, "broken.m4a", nil])
+    }
+
     func testAPickedFileTooShortToBeSpeechIsRefused() async throws {
         let url = try writeManualFile(named: "tap.caf", seconds: 0.1, modified: Date())
 
@@ -357,6 +424,12 @@ final class InboxImporterTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private func writeBrokenClip(named name: String) throws {
+        try Data("not audio at all".utf8).write(to: inbox(name))
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -600)],
+                                              ofItemAtPath: inbox(name).path)
+    }
 
     private func makeImporter() -> InboxImporter {
         InboxImporter(directories: directories, store: store,

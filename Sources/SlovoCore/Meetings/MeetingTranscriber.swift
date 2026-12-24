@@ -62,6 +62,7 @@ public final class MeetingTranscriber: ObservableObject {
     private let diarization: DiarizationProviding?
     private var tasks: [UUID: Task<MeetingRecord, Error>] = [:]
     private var runs: [UUID: RunState] = [:]
+    private var isResuming = false
     private let logger = SlovoLog.logger("MeetingTranscriber")
 
     /// Without settings or a diarization provider: no speaker separation.
@@ -167,7 +168,44 @@ public final class MeetingTranscriber: ObservableObject {
     }
 
     public func cancel(meetingID: UUID) {
-        tasks[meetingID]?.cancel()
+        guard let task = tasks[meetingID] else { return }
+        task.cancel()
+        // The engine finishes its clip first; an app that quits meanwhile must not take the
+        // run up again at the next launch.
+        if var meeting = store.meetings.first(where: { $0.id == meetingID }) {
+            meeting.automaticResume = .cancelled
+            store.update(meeting)
+        }
+    }
+
+    /// Transcribes the meetings a quit or a crash cut off, newest first and one at a time.
+    /// Each gets one automatic attempt, recorded on disk before it starts. A meeting
+    /// `canStart` refuses, or every one while the speech model is missing, stays as it is
+    /// for a later call. A failure shows on the meeting itself.
+    public func resumeInterrupted(isEngineReady: (EngineID) -> Bool,
+                                  canStart: (MeetingRecord) -> Bool = { _ in true }) async {
+        guard !isResuming else { return }
+        isResuming = true
+        defer { isResuming = false }
+        while isEngineReady(engines.engineID(for: .meetings)),
+              var meeting = store.meetings.first(where: {
+                  $0.automaticResume == .pending && $0.status == .recorded && $0.hasAudio && canStart($0)
+              }) {
+            meeting.automaticResume = .attempted
+            store.update(meeting)
+            guard save(context: "before an automatic resume") else {
+                meeting.automaticResume = .pending
+                store.update(meeting)
+                return
+            }
+            var options = settings.map { MeetingProcessingOptions.fromSettings($0) }
+                ?? MeetingProcessingOptions(separateSpeakers: false)
+            if meeting.isVoiceNote == true {
+                options.separateSpeakers = false
+            }
+            logger.notice("Resuming a transcription that was cut off")
+            _ = try? await transcribe(meetingID: meeting.id, options: options)
+        }
     }
 
     // MARK: - Run state
@@ -477,6 +515,7 @@ public final class MeetingTranscriber: ObservableObject {
         meeting.formatVersion = MeetingRecord.currentFormatVersion
         meeting.status = .transcribed
         meeting.errorMessage = nil
+        meeting.automaticResume = nil
         store.update(meeting)
 
         // The audio goes only once meeting.json and transcript.md are on disk, so a failed
@@ -551,6 +590,7 @@ public final class MeetingTranscriber: ObservableObject {
         meeting.speakers = speakers
         meeting.diarization = diarizationRecord
         meeting.status = .transcribed
+        meeting.automaticResume = nil
         store.update(meeting)
         save(context: "speakers recalculated")
 
@@ -661,6 +701,7 @@ public final class MeetingTranscriber: ObservableObject {
                                      error: Error) {
         guard var meeting = store.meetings.first(where: { $0.id == meetingID }) else { return }
         let cancelled = error is CancellationError
+        meeting.automaticResume = original.automaticResume
         if mode == .speakersOnly || original.status == .transcribed {
             meeting.status = original.status
             meeting.errorMessage = error is MeetingErrors.EmptyTranscription

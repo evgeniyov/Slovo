@@ -148,6 +148,8 @@ struct SnapshotContent {
     var meetings: [MeetingRecord] = []
     var transcriptionProgress: [UUID: TranscriptionProgress] = [:]
     var meetingRecording: MeetingRecordingPreview?
+    var importingFileName: String?
+    var inboxFailure: InboxImporter.Failure?
     var modelStatuses: [EngineID: ModelStatus] = [:]
     var engineLoadStates: [EngineID: EngineLoadState] = [:]
     var permissions: [PermissionKind: PermissionStatus] = [:]
@@ -200,6 +202,7 @@ final class AppModel: ObservableObject {
     @Published var isTroubleshootingPresented = false
     @Published var selectedMeetingID: UUID?
     @Published var meetingSectionFilter: MeetingSectionFilter = .all
+    @Published var meetingQuery = ""
     @Published var selectedNoteID: UUID?
     @Published var styleTab: StyleTab = .category(.personal)
     @Published var alert: AppAlert?
@@ -345,7 +348,8 @@ final class AppModel: ObservableObject {
             notes.objectWillChange, categories.objectWillChange, meetingStore.objectWillChange,
             models.objectWillChange, engines.objectWillChange, permissions.objectWillChange,
             audioDevices.objectWillChange, meetingTranscriber.objectWillChange, loginItem.objectWillChange,
-            fnConflicts.objectWillChange, playback.objectWillChange, diarization.objectWillChange
+            fnConflicts.objectWillChange, playback.objectWillChange, diarization.objectWillChange,
+            inboxImporter.objectWillChange
         ]
         Publishers.MergeMany(sources)
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -425,8 +429,12 @@ final class AppModel: ObservableObject {
         models.$statuses
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.wiring.modelStatusesDidChange() }
+            .sink { [weak self] _ in
+                self?.wiring.modelStatusesDidChange()
+                self?.resumeInterruptedTranscriptions()
+            }
             .store(in: &cancellables)
+        resumeInterruptedTranscriptions()
     }
 
     /// Finishes a meeting recording and writes pending data before the app quits.
@@ -765,7 +773,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func selectMeeting(_ meeting: MeetingRecord) {
+    /// A search is cleared, because it could hide the meeting being shown.
+    func selectMeeting(_ meeting: MeetingRecord, keepingSearch: Bool = false) {
+        if !keepingSearch {
+            meetingQuery = ""
+        }
         if meetingSectionFilter != .all, meeting.sectionID != meetingSectionFilter.destination {
             meetingSectionFilter = meeting.sectionID.map(MeetingSectionFilter.section) ?? .unfiled
         }
@@ -780,7 +792,7 @@ final class AppModel: ObservableObject {
     func moveMeeting(_ id: UUID, to sectionID: UUID?) {
         meetingStore.moveMeeting(id, to: sectionID)
         if let meeting = meetingStore.meeting(id: id) {
-            selectMeeting(meeting)
+            selectMeeting(meeting, keepingSearch: true)
         }
     }
 
@@ -837,6 +849,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Picks up what the last quit or crash cut off, in the background and without alerts.
+    /// Called again when a model changes, for meetings that waited for one.
+    private func resumeInterruptedTranscriptions() {
+        Task {
+            await meetingTranscriber.resumeInterrupted(
+                isEngineReady: { models.status(of: $0).isUsable },
+                canStart: { !inboxImporter.willFinish($0.id) })
+        }
+    }
+
     func cancelTranscription(_ id: UUID) {
         meetingTranscriber.cancel(meetingID: id)
     }
@@ -866,6 +888,7 @@ final class AppModel: ObservableObject {
     /// meeting — the same result as dropping it into the Inbox folder, without needing that
     /// setting or a trip to Finder.
     func pickMeetingFileToImport() {
+        guard importingFileName == nil else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = InboxImporter.audioExtensions.compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = true
@@ -879,6 +902,15 @@ final class AppModel: ObservableObject {
                 await importMeetingFile(at: url, sectionID: sectionID)
             }
         }
+    }
+
+    /// The picked file being converted, until its meeting appears or the import fails.
+    var importingFileName: String? {
+        snapshot == nil ? inboxImporter.importingFileName : snapshot?.importingFileName
+    }
+
+    var inboxFailure: InboxImporter.Failure? {
+        snapshot == nil ? inboxImporter.lastFailure : snapshot?.inboxFailure
     }
 
     /// Mirrors `stopMeeting()`: creates the meeting and its audio, then transcribes it the

@@ -153,11 +153,16 @@
 "meetings.recordScreen.title" = "Record the screen";
 "meetings.importFile" = "Import File";
 "meetings.importFile.help" = "Add audio or video from disk and get a transcript";
+"meetings.importFile.running" = "Importing “%@”…";
+"meetings.inbox.failed" = "Could not import “%1$@” from the Inbox folder. %2$@.";
 "meetings.consent" = "Let people know you are recording";
 "meetings.consent.detail" = "Let people know you are recording. Recordings and transcripts stay on this Mac.";
 "meetings.consent.screen" = "Let people know you are recording — including the screen";
 "meetings.empty.title" = "No recordings yet";
 "meetings.empty.message" = "Record a call or a conversation to get a transcript with timestamps.";
+"meetings.search" = "Search meetings";
+"meetings.search.empty.title" = "Nothing found";
+"meetings.search.empty.message" = "No meetings contain “%@”.";
 "meetings.recording.pause" = "Pause recording";
 "meetings.recording.resume" = "Resume recording";
 "meetings.recording.paused" = "Recording paused";

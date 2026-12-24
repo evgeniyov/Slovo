@@ -42,8 +42,11 @@ struct MeetingDetail: View {
     @State private var copyFeedbackTask: Task<Void, Never>?
     @State private var tab: MeetingDetailTab
     @State private var speakerFilter: Set<String>
-    /// A segment of the line to scroll to and flash, set from the list of moments.
+    /// A segment of the line to scroll to and flash, set from the list of moments or a
+    /// search result.
     @State private var focusedSegment: Int?
+    /// A segment a search result asks for; nil again once its line is shown.
+    @Binding private var segmentToOpen: Int?
     /// Holds keyboard focus so the left/right arrow shortcuts reach `onKeyPress` without
     /// the user clicking anything first; the title field steals it while renaming and
     /// hands it back once that is done.
@@ -53,8 +56,10 @@ struct MeetingDetail: View {
     /// How far a left/right arrow press moves the playhead.
     private static let seekStep: TimeInterval = 5
 
-    init(meeting: MeetingRecord, tab: MeetingDetailTab = .transcript, speakerFilter: Set<String> = []) {
+    init(meeting: MeetingRecord, tab: MeetingDetailTab = .transcript, speakerFilter: Set<String> = [],
+         segmentToOpen: Binding<Int?> = .constant(nil)) {
         self.meeting = meeting
+        _segmentToOpen = segmentToOpen
         _tab = State(initialValue: tab)
         _speakerFilter = State(initialValue: speakerFilter)
     }
@@ -78,8 +83,13 @@ struct MeetingDetail: View {
         .onKeyPress(.rightArrow) { seek(by: Self.seekStep) }
         .onAppear {
             titleDraft = meeting.title
-            isPlaybackFocused = true
+            // Typing in the search field changes the meeting shown; the field keeps focus.
+            if !(NSApp.keyWindow?.firstResponder is NSText) {
+                isPlaybackFocused = true
+            }
+            openFoundSegment()
         }
+        .onChange(of: segmentToOpen) { openFoundSegment() }
         .onChange(of: meeting.title) { _, newValue in titleDraft = newValue }
         .confirmationDialog(loc.t("meetings.delete.title"), isPresented: $isConfirmingDelete) {
             Button(loc.t("common.delete"), role: .destructive) {
@@ -385,6 +395,19 @@ struct MeetingDetail: View {
     /// Switches to the transcript, scrolls to the line and lets the flash fade.
     private func show(_ line: TranscriptLine) {
         guard let segment = line.segmentIndices.first else { return }
+        show(segment: segment)
+    }
+
+    /// Opens the line a search found, which a speaker filter could be hiding.
+    private func openFoundSegment() {
+        guard let segment = segmentToOpen else { return }
+        segmentToOpen = nil
+        speakerFilter = []
+        isPlaybackFocused = true
+        show(segment: segment)
+    }
+
+    private func show(segment: Int) {
         tab = .transcript
         focusedSegment = segment
         Task {

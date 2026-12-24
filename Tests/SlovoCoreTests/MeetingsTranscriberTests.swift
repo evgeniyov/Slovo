@@ -135,6 +135,118 @@ final class MeetingsTranscriberTests: XCTestCase {
         XCTAssertEqual(retried.status, .transcribed)
     }
 
+    func testACancelledRunIsNotLeftForTheNextLaunch() async throws {
+        let meeting = try makeRecordedMeeting(microphone: tone(2, amplitude: 0.2), system: nil)
+        let engines = FakeEngines()
+        engines.fake.delay = .seconds(30)
+        let transcriber = MeetingTranscriber(store: store, engines: engines)
+        let task = Task { try await transcriber.transcribe(meetingID: meeting.id) }
+        try await waitUntil { engines.fake.callCount > 0 }
+
+        transcriber.cancel(meetingID: meeting.id)
+        // The app quits before the run has wound down: this is what is on disk then.
+        XCTAssertEqual(store.meeting(id: meeting.id)?.status, .transcribing)
+        XCTAssertEqual(store.meeting(id: meeting.id)?.automaticResume, .cancelled)
+
+        _ = try? await task.value
+        XCTAssertNil(store.meeting(id: meeting.id)?.automaticResume, "a finished run leaves no trace")
+    }
+
+    // MARK: - Resuming after a quit
+
+    func testInterruptedMeetingsResumeOneAtATimeAndOnlyOnce() async throws {
+        let first = try makeInterruptedMeeting()
+        let second = try makeInterruptedMeeting()
+        let untouched = try makeRecordedMeeting(microphone: tone(2, amplitude: 0.2), system: nil)
+        let engines = FakeEngines()
+        engines.fake.delay = .milliseconds(50)
+        let transcriber = MeetingTranscriber(store: store, engines: engines)
+        var mostAtOnce = 0
+        let observation = transcriber.$progress.sink { mostAtOnce = max(mostAtOnce, $0.count) }
+        defer { observation.cancel() }
+
+        await transcriber.resumeInterrupted(isEngineReady: { $0 == .parakeet })
+
+        XCTAssertEqual(mostAtOnce, 1)
+        for id in [first.id, second.id] {
+            XCTAssertEqual(store.meeting(id: id)?.status, .transcribed)
+            XCTAssertNil(store.meeting(id: id)?.automaticResume)
+        }
+        XCTAssertEqual(store.meeting(id: untouched.id)?.status, .recorded)
+        XCTAssertEqual(engines.fake.callCount, 2)
+    }
+
+    func testTheAttemptIsOnDiskBeforeItStartsAndACrashDuringItIsNotRetried() async throws {
+        let meeting = try makeInterruptedMeeting()
+        let engines = FakeEngines()
+        engines.fake.delay = .seconds(30)
+        let transcriber = MeetingTranscriber(store: store, engines: engines)
+        let resuming = Task { await transcriber.resumeInterrupted(isEngineReady: { _ in true }) }
+        try await waitUntil { engines.fake.callCount > 0 }
+
+        let saved = try JSONDecoder().decode(MeetingRecord.self, from: Data(contentsOf: store.recordURL(for: meeting.id)))
+        XCTAssertEqual(saved.automaticResume, .attempted)
+
+        // The process dies here; the next launch reads the same folder.
+        try store.flush()
+        let relaunched = MeetingStore(directories: AppDirectories(base: temporary))
+        let nextEngines = FakeEngines()
+        await MeetingTranscriber(store: relaunched, engines: nextEngines).resumeInterrupted(isEngineReady: { _ in true })
+        XCTAssertEqual(nextEngines.requests, 0)
+        XCTAssertEqual(relaunched.meeting(id: meeting.id)?.status, .failed)
+
+        transcriber.cancel(meetingID: meeting.id)
+        await resuming.value
+    }
+
+    func testAFailedResumeIsNotRepeated() async throws {
+        let meeting = try makeInterruptedMeeting()
+        let engines = FakeEngines()
+        engines.loadError = SlovoError("no engine")
+        let transcriber = MeetingTranscriber(store: store, engines: engines)
+
+        await transcriber.resumeInterrupted(isEngineReady: { _ in true })
+        await transcriber.resumeInterrupted(isEngineReady: { _ in true })
+
+        XCTAssertEqual(engines.requests, 1)
+        XCTAssertEqual(store.meeting(id: meeting.id)?.status, .failed)
+    }
+
+    func testAResumeWaitsForTheModelAndForMeetingsTheInboxStillFinishes() async throws {
+        let meeting = try makeInterruptedMeeting()
+        let engines = FakeEngines()
+        let transcriber = MeetingTranscriber(store: store, engines: engines)
+
+        await transcriber.resumeInterrupted(isEngineReady: { _ in false })
+        await transcriber.resumeInterrupted(isEngineReady: { _ in true }, canStart: { _ in false })
+        XCTAssertEqual(engines.requests, 0)
+        XCTAssertEqual(store.meeting(id: meeting.id)?.status, .recorded)
+        XCTAssertEqual(store.meeting(id: meeting.id)?.automaticResume, .pending)
+
+        await transcriber.resumeInterrupted(isEngineReady: { _ in true })
+        XCTAssertEqual(store.meeting(id: meeting.id)?.status, .transcribed)
+    }
+
+    func testAResumedVoiceNoteKeepsSpeakerSeparationOff() async throws {
+        var note = try makeInterruptedMeeting()
+        note.isVoiceNote = true
+        store.update(note)
+        let diarization = FakeDiarization()
+        let transcriber = makeTranscriber(engines: FakeEngines(), diarization: diarization)
+
+        await transcriber.resumeInterrupted(isEngineReady: { _ in true })
+
+        XCTAssertEqual(store.meeting(id: note.id)?.status, .transcribed)
+        XCTAssertEqual(store.meeting(id: note.id)?.diarization?.state, .off)
+    }
+
+    private func makeInterruptedMeeting() throws -> MeetingRecord {
+        var meeting = try makeRecordedMeeting(microphone: tone(2, amplitude: 0.2), system: nil)
+        meeting.automaticResume = .pending
+        store.update(meeting)
+        return meeting
+    }
+
     func testEngineFailureMarksTheMeetingFailed() async throws {
         let meeting = try makeRecordedMeeting(microphone: tone(2, amplitude: 0.2), system: nil)
         let engines = FakeEngines()

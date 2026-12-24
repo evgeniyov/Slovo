@@ -518,14 +518,24 @@ public final class MeetingStore: ObservableObject, MeetingStoring {
             repaired.hasSystemAudio = record.hasSystemAudio && hasSystem
             repaired.hasScreenRecording = record.hasScreenRecording && fileManager.fileExists(atPath: screen.path)
             repaired.duration = max(record.duration, MeetingClip.duration(of: microphone), MeetingClip.duration(of: system))
+            if repaired.hasAudio {
+                repaired.automaticResume = .pending
+            }
         case .transcribing:
             // A run replaces the transcript only when it succeeds, so segments or an engine
             // mean an earlier transcript that a cut-off re-run left in place.
             if !record.segments.isEmpty || record.engineID != nil {
                 repaired.status = .transcribed
-            } else if record.hasAudio {
+            } else if record.automaticResume == .cancelled {
+                // The user had cancelled this run; the quit came before it wound down.
+                repaired.status = .failed
+                repaired.errorMessage = MeetingErrors.cancelledMessage()
+            } else if record.hasAudio, record.automaticResume != .attempted {
                 repaired.status = .recorded
+                repaired.automaticResume = .pending
             } else {
+                // No audio, or the one automatic attempt was cut off too: say so and leave
+                // the rest to the user.
                 repaired.status = .failed
                 repaired.errorMessage = MeetingErrors.interruptedMessage()
             }

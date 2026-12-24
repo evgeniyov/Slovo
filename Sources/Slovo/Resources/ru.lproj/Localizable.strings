@@ -153,11 +153,16 @@
 "meetings.recordScreen.title" = "Запись экрана";
 "meetings.importFile" = "Импортировать файл";
 "meetings.importFile.help" = "Добавить аудио или видео с диска и получить расшифровку";
+"meetings.importFile.running" = "Импортируется «%@»…";
+"meetings.inbox.failed" = "Не удалось импортировать «%1$@» из папки «Входящие». %2$@.";
 "meetings.consent" = "Предупредите собеседников, что идёт запись";
 "meetings.consent.detail" = "Предупредите собеседников, что идёт запись. Записи и расшифровки остаются на этом Mac.";
 "meetings.consent.screen" = "Предупредите собеседников, что идёт запись — в том числе экрана";
 "meetings.empty.title" = "Записей пока нет";
 "meetings.empty.message" = "Запишите созвон или разговор — получите расшифровку с таймкодами.";
+"meetings.search" = "Поиск по встречам";
+"meetings.search.empty.title" = "Ничего не найдено";
+"meetings.search.empty.message" = "Нет встреч со словами «%@».";
 "meetings.recording.pause" = "Пауза";
 "meetings.recording.resume" = "Продолжить запись";
 "meetings.recording.paused" = "Запись на паузе";

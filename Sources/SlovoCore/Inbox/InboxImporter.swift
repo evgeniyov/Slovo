@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 
 /// Audio dropped into `Inbox/` becomes a meeting: a clip recorded on a phone, a voice
@@ -8,7 +9,7 @@ import Foundation
 /// A clip that arrives with the `.json` sidecar a phone writes keeps that phone's time,
 /// name and marked moments; audio that arrives alone is imported exactly as before.
 @MainActor
-public final class InboxImporter {
+public final class InboxImporter: ObservableObject {
     /// What AVFoundation opens without help. Also the file picker's allowed types for a
     /// manual import, so the two ways of adding a file never disagree.
     public static let audioExtensions: Set<String> = ["m4a", "mp3", "wav", "caf", "aac", "aif", "aiff", "mp4", "mov"]
@@ -43,6 +44,33 @@ public final class InboxImporter {
         /// The clip's own name, which it goes back to or on to `Imported/` under.
         let name: String
     }
+
+    /// The last clip that could not be imported, in words for the user.
+    public struct Failure: Equatable, Sendable {
+        public let fileName: String
+        public let reason: String
+        /// The file as it was refused; once it changes or goes, the failure is over.
+        let url: URL
+        let identity: FileIdentity
+
+        /// For screenshots, which have no file behind the notice.
+        public init(fileName: String, reason: String) {
+            self.init(fileName: fileName, reason: reason, url: URL(fileURLWithPath: "/"),
+                      identity: FileIdentity(name: fileName, size: 0, modified: .distantPast))
+        }
+
+        init(fileName: String, reason: String, url: URL, identity: FileIdentity) {
+            self.fileName = fileName
+            self.reason = reason
+            self.url = url
+            self.identity = identity
+        }
+    }
+
+    /// The inbox clip that failed last; nil once its file is replaced, removed or imported.
+    @Published public private(set) var lastFailure: Failure?
+    /// The name of the picked file being converted right now.
+    @Published public private(set) var importingFileName: String?
 
     private let directories: AppDirectories
     private let store: any MeetingStoring
@@ -83,9 +111,16 @@ public final class InboxImporter {
     /// Imports every clip that has settled, then gives up on sidecars whose audio never
     /// came. One clip at a time: a long file holds the engine, and nothing here is urgent.
     func sweep(now: Date = Date()) async {
-        guard settings.inboxEnabled, !isSweeping else { return }
+        guard settings.inboxEnabled else {
+            dismissFailure()
+            return
+        }
+        guard !isSweeping else { return }
         isSweeping = true
         defer { isSweeping = false }
+        if let lastFailure, Self.identity(of: lastFailure.url) != lastFailure.identity {
+            dismissFailure()
+        }
         // Imports an earlier run started and never finished come first, so their clips are
         // settled before anything new is taken.
         for claimed in claimedClips() {
@@ -96,6 +131,7 @@ public final class InboxImporter {
                 return
             } catch {
                 refuse(claimed.url)
+                report(error, name: claimed.name, at: claimed.url)
                 logger.error("Finishing the import of \(claimed.name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             }
         }
@@ -107,10 +143,47 @@ public final class InboxImporter {
                 return
             } catch {
                 refuse(url)
+                // A clip that could not be put away waits under its claim name instead.
+                let claimed = claimedClips(includingRefused: true).first { $0.name == url.lastPathComponent }
+                report(error, name: url.lastPathComponent, at: claimed?.url ?? url)
                 logger.error("Importing \(url.lastPathComponent, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             }
         }
         dropStrandedSidecars(now: now)
+    }
+
+    /// Hides the failure; the file itself is still not tried again until it changes.
+    public func dismissFailure() {
+        if lastFailure != nil {
+            lastFailure = nil
+        }
+    }
+
+    /// Whether the inbox still has to finish this meeting itself: its clip is waiting under
+    /// a claim name, with the title and moments the meeting does not have yet.
+    public func willFinish(_ meetingID: UUID) -> Bool {
+        settings.inboxEnabled && claimedClips().contains { $0.meetingID == meetingID }
+    }
+
+    /// Publishes a failure while its file is still there to be replaced or removed.
+    private func report(_ error: Error, name: String, at url: URL) {
+        guard let identity = Self.identity(of: url) else { return }
+        lastFailure = Failure(fileName: name, reason: Self.reason(for: error), url: url, identity: identity)
+    }
+
+    /// Why an import failed, without codes. The system describes failed file operations in
+    /// words; an error of the audio frameworks is only a number, and past reading the clip
+    /// it means the converted audio could not be written.
+    private static func reason(for error: Error) -> String {
+        if error is UnreadableClip {
+            return CoreStrings.string("meetings.inbox.unreadable", table: .meetings)
+        }
+        if error is SlovoError || (error as NSError).domain == NSCocoaErrorDomain {
+            // System messages end with a period; the notice adds its own.
+            let message = error.localizedDescription
+            return message.hasSuffix(".") ? String(message.dropLast()) : message
+        }
+        return CoreStrings.string("meetings.inbox.notSaved", table: .meetings)
     }
 
     /// Remembers the file now at `url`, if any, as one not to try again while it is unchanged.
@@ -254,6 +327,12 @@ public final class InboxImporter {
         let recordedAt: Date
     }
 
+    /// The clip itself cannot be read as audio.
+    private struct UnreadableClip: LocalizedError {
+        let underlying: SlovoError
+        var errorDescription: String? { underlying.errorDescription }
+    }
+
     private struct StagedAudio {
         let url: URL
         let duration: TimeInterval
@@ -269,7 +348,12 @@ public final class InboxImporter {
             .contentModificationDate ?? Date()
         let sidecarURL = InboxSidecar.url(for: directories.inboxFolder.appendingPathComponent(name))
         let sidecar = InboxSidecar.read(from: sidecarURL)
-        let audio = try await stageAudio(from: url)
+        let audio: StagedAudio
+        do {
+            audio = try await stageAudio(from: url)
+        } catch let error as SlovoError {
+            throw UnreadableClip(underlying: error)
+        }
         return PreparedClip(audio: audio,
                             sidecar: sidecar, sidecarURL: sidecarURL, recordedAt: sidecar?.recordedAt ?? arrived)
     }
@@ -363,6 +447,10 @@ public final class InboxImporter {
     /// Writes the clip's audio into the meeting and sets what the clip and its sidecar say.
     private func fill(_ created: MeetingRecord, with clip: PreparedClip, storedAt: Date) throws -> MeetingRecord {
         var meeting = try fill(created, audio: clip.audio, recordedAt: clip.recordedAt, storedAt: storedAt)
+        if (clip.sidecar?.kind ?? .note) == .note {
+            meeting.isVoiceNote = true
+            store.update(meeting)
+        }
         if let sidecar = clip.sidecar {
             meeting.source = MeetingSource(origin: .phone, device: sidecar.device)
             meeting.highlights = Self.highlights(of: sidecar, duration: clip.audio.duration, recordedAt: clip.recordedAt)
@@ -403,6 +491,8 @@ public final class InboxImporter {
     /// Mirrors `MeetingRecorder.stop()`: it only creates the meeting and its audio track,
     /// so the caller starts transcription the same way it would for a fresh recording.
     public func importPickedFile(at url: URL, sectionID: UUID? = nil) async throws -> MeetingRecord {
+        importingFileName = url.lastPathComponent
+        defer { importingFileName = nil }
         let now = Date()
         let recordedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
         let audio = try await stageAudio(from: url)
@@ -451,6 +541,8 @@ public final class InboxImporter {
         meeting.duration = audio.duration
         meeting.hasAudio = true
         meeting.status = .recorded
+        // The inbox transcribes a clip it is filling right after this.
+        meeting.automaticResume = nil
         store.update(meeting)
         return meeting
     }
